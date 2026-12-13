@@ -6,6 +6,8 @@ const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 3));
 export const UPGRADE_DEFINITIONS = {
     gold_per_run: {
         title: 'GOLD / RUN',
+        scope: 'level',
+        maxLevel: Infinity,
         accentColor: 0xfbbf24,
         accentHex: '#fbbf24',
         baseCost: 3,
@@ -15,6 +17,8 @@ export const UPGRADE_DEFINITIONS = {
     },
     clone_count: {
         title: 'CLONES',
+        scope: 'level',
+        maxLevel: Infinity,
         accentColor: 0x38bdf8,
         accentHex: '#38bdf8',
         baseCost: 10,
@@ -24,6 +28,8 @@ export const UPGRADE_DEFINITIONS = {
     },
     clone_gold: {
         title: 'CLONE GOLD',
+        scope: 'level',
+        maxLevel: Infinity,
         accentColor: 0x67e8f9,
         accentHex: '#67e8f9',
         baseCost: 2,
@@ -34,11 +40,34 @@ export const UPGRADE_DEFINITIONS = {
             return `+${cur} Gold (Next +${nxt})`;
         },
         formatPurchase: (nextLevel) => `+${((1 + nextLevel) * 0.1).toFixed(1)} CLONE GOLD!`
+    },
+    clone_gold_global_50: {
+        title: 'GLOBAL +50% CLONE GOLD',
+        scope: 'global',
+        maxLevel: 1,
+        accentColor: 0xa78bfa,
+        accentHex: '#c4b5fd',
+        baseCost: 15,
+        growth: 1,
+        formatEffect: (level) => (level >= 1 ? 'ACTIVE: +50% All Levels' : '+50% Clone Gold (All Levels)'),
+        formatPurchase: () => '+50% GLOBAL CLONE GOLD!'
+    },
+    dash_unlock: {
+        title: 'SPACE DASH',
+        scope: 'global',
+        maxLevel: 1,
+        accentColor: 0x34d399,
+        accentHex: '#34d399',
+        baseCost: 8,
+        growth: 1,
+        formatEffect: (level) => (level >= 1 ? 'UNLOCKED [SPACE]' : 'Unlock Dash [SPACE]'),
+        formatPurchase: () => 'DASH UNLOCKED [SPACE]!'
     }
 };
 
 export function getUpgradeCost(id, level) {
     const def = UPGRADE_DEFINITIONS[id] || UPGRADE_DEFINITIONS.gold_per_run;
+    if (level >= def.maxLevel) return null;
     return Math.round(def.baseCost * Math.pow(def.growth, level));
 }
 
@@ -56,9 +85,7 @@ export class UpgradeBlock {
         this.cx = cx;
         this.cy = cy;
 
-        this.root = scene.add.container(cx, cy);
-        this.root.setDepth(7);
-
+        this.root = scene.add.container(cx, cy).setDepth(7);
         this.bumpContainer = scene.add.container(0, 0);
         this.root.add(this.bumpContainer);
 
@@ -66,10 +93,8 @@ export class UpgradeBlock {
         this.podGraphics = scene.add.graphics();
         this.iconGraphics = scene.add.graphics();
         this.bumperPad = scene.add.graphics();
-
         this.bumpContainer.add([this.glowRing, this.podGraphics, this.iconGraphics, this.bumperPad]);
 
-        // Sleek floating info plaque above the pod
         this.badgeContainer = scene.add.container(0, Math.round(-platformData.height * 0.5 - 44));
         this.root.add(this.badgeContainer);
 
@@ -128,60 +153,41 @@ export class UpgradeBlock {
         return getUpgradeCost(this.upgradeId, this.level);
     }
 
+    isMaxed() {
+        return this.level >= this.def.maxLevel;
+    }
+
     drawPod(currentGold) {
         const w = this.platformData.width;
         const h = this.platformData.height;
         const hw = w * 0.5;
         const hh = h * 0.5;
-        const affordable = currentGold >= this.getCost();
-        const neonColor = affordable ? 0x34d399 : this.def.accentColor;
+        const cost = this.getCost();
+        const maxed = this.isMaxed();
+        const affordable = !maxed && cost !== null && currentGold >= cost;
+        const neonColor = maxed ? 0xa78bfa : (affordable ? 0x34d399 : this.def.accentColor);
 
-        // Outer neon aura
         const glow = this.glowRing;
         glow.clear();
-        glow.lineStyle(3, neonColor, affordable ? 0.85 : 0.3);
+        glow.lineStyle(3, neonColor, affordable ? 0.85 : 0.35);
         glow.strokeRoundedRect(-hw - 4, -hh - 4, w + 8, h + 8, 14);
 
-        // Stylish obsidian & brushed-gold pod housing
         const g = this.podGraphics;
         g.clear();
+        g.fillStyle(0x020617, 0.42).fillRoundedRect(-hw + 4, -hh + 6, w, h, 12);
+        g.fillStyle(0x334155, 1).fillRoundedRect(-hw - 3, -hh + 10, 6, h - 22, 3).fillRoundedRect(hw - 3, -hh + 10, 6, h - 22, 3);
+        g.fillStyle(0x0f172a, 1).fillRoundedRect(-hw, -hh, w, h, 12);
+        g.fillStyle(this.def.scope === 'global' ? 0x7c3aed : 0xd97706, 1)
+            .fillRoundedRect(-hw + 3, -hh + 3, w - 6, 11, { tl: 9, tr: 9, bl: 3, br: 3 });
+        g.fillStyle(0xfef08a, 0.65).fillRoundedRect(-hw + 8, -hh + 5, w - 16, 3, 1.5);
+        g.fillStyle(affordable ? 0x064e3b : 0x1e293b, 0.95).fillRoundedRect(-hw + 8, -hh + 16, w - 16, h - 28, 7);
+        g.lineStyle(1.6, neonColor, 0.85).strokeRoundedRect(-hw + 8, -hh + 16, w - 16, h - 28, 7);
+        g.lineStyle(2.6, 0xfbbf24, 0.95).strokeRoundedRect(-hw, -hh, w, h, 12);
 
-        // Drop shadow
-        g.fillStyle(0x020617, 0.42);
-        g.fillRoundedRect(-hw + 4, -hh + 6, w, h, 12);
-
-        // Side metallic fins
-        g.fillStyle(0x334155, 1);
-        g.fillRoundedRect(-hw - 3, -hh + 10, 6, h - 22, 3);
-        g.fillRoundedRect(hw - 3, -hh + 10, 6, h - 22, 3);
-
-        // Main dark slate body
-        g.fillStyle(0x0f172a, 1);
-        g.fillRoundedRect(-hw, -hh, w, h, 12);
-
-        // Top gold crown bar
-        g.fillStyle(0xd97706, 1);
-        g.fillRoundedRect(-hw + 3, -hh + 3, w - 6, 11, { tl: 9, tr: 9, bl: 3, br: 3 });
-        g.fillStyle(0xfef08a, 0.65);
-        g.fillRoundedRect(-hw + 8, -hh + 5, w - 16, 3, 1.5);
-
-        // Recessed glowing glass core window
-        g.fillStyle(affordable ? 0x064e3b : 0x1e293b, 0.95);
-        g.fillRoundedRect(-hw + 8, -hh + 16, w - 16, h - 28, 7);
-        g.lineStyle(1.6, neonColor, 0.85);
-        g.strokeRoundedRect(-hw + 8, -hh + 16, w - 16, h - 28, 7);
-
-        // Outer metallic gold bevel
-        g.lineStyle(2.6, 0xfbbf24, 0.95);
-        g.strokeRoundedRect(-hw, -hh, w, h, 12);
-
-        // Bottom cushioned spring bumper (visualizes hit-from-below)
         const pad = this.bumperPad;
         pad.clear();
-        pad.fillStyle(neonColor, 1);
-        pad.fillRoundedRect(-hw + 12, hh - 7, w - 24, 7, { tl: 2, tr: 2, bl: 5, br: 5 });
-        pad.fillStyle(0xffffff, 0.45);
-        pad.fillRoundedRect(-hw + 16, hh - 6, w - 32, 2, 1);
+        pad.fillStyle(neonColor, 1).fillRoundedRect(-hw + 12, hh - 7, w - 24, 7, { tl: 2, tr: 2, bl: 5, br: 5 });
+        pad.fillStyle(0xffffff, 0.45).fillRoundedRect(-hw + 16, hh - 6, w - 32, 2, 1);
 
         this.drawCenterIcon();
     }
@@ -191,67 +197,56 @@ export class UpgradeBlock {
         icon.clear();
 
         if (this.upgradeId === 'clone_count') {
-            // Twin holographic coins emblem
-            icon.fillStyle(0x0284c7, 1);
-            icon.fillEllipse(-6, 1, 14, 18);
-            icon.lineStyle(1.8, 0xe0f2fe, 0.9);
-            icon.strokeEllipse(-6, 1, 14, 18);
-
-            icon.fillStyle(0x38bdf8, 1);
-            icon.fillEllipse(5, 3, 14, 18);
-            icon.lineStyle(1.8, 0xffffff, 0.95);
-            icon.strokeEllipse(5, 3, 14, 18);
-
-            icon.fillStyle(0xfef08a, 0.95);
-            icon.fillRoundedRect(3.5, -2, 3, 10, 1.2);
-        } else if (this.upgradeId === 'clone_gold') {
-            // Cyan-gold holographic coin with golden core
-            icon.fillStyle(0x0284c7, 1);
-            icon.fillCircle(2, 3, 12);
-            icon.fillStyle(0x38bdf8, 1);
-            icon.fillCircle(0, 2, 12);
-            icon.lineStyle(2, 0xfef08a, 0.95);
-            icon.strokeCircle(0, 2, 9);
-            icon.fillStyle(0xfbbf24, 1);
-            icon.fillCircle(0, 2, 5.5);
-            icon.fillStyle(0xfef9c3, 0.9);
-            icon.fillCircle(-1.5, 0.5, 2);
+            icon.fillStyle(0x0284c7, 1).fillEllipse(-6, 1, 14, 18);
+            icon.lineStyle(1.8, 0xe0f2fe, 0.9).strokeEllipse(-6, 1, 14, 18);
+            icon.fillStyle(0x38bdf8, 1).fillEllipse(5, 3, 14, 18);
+            icon.lineStyle(1.8, 0xffffff, 0.95).strokeEllipse(5, 3, 14, 18);
+            icon.fillStyle(0xfef08a, 0.95).fillRoundedRect(3.5, -2, 3, 10, 1.2);
+        } else if (this.upgradeId === 'clone_gold' || this.upgradeId === 'clone_gold_global_50') {
+            icon.fillStyle(0x0284c7, 1).fillCircle(2, 3, 12);
+            icon.fillStyle(0xa78bfa, 1).fillCircle(0, 2, 12);
+            icon.lineStyle(2, 0xfef08a, 0.95).strokeCircle(0, 2, 9);
+            icon.fillStyle(0xfbbf24, 1).fillCircle(0, 2, 5.5);
+        } else if (this.upgradeId === 'dash_unlock') {
+            icon.fillStyle(0x34d399, 1);
+            icon.fillTriangle(-8, -4, 4, 2, -8, 8);
+            icon.fillTriangle(2, -4, 14, 2, 2, 8);
         } else {
-            // Ornate gold coin + gem emblem
-            icon.fillStyle(0xb45309, 1);
-            icon.fillCircle(2, 3, 12);
-            icon.fillStyle(0xfbbf24, 1);
-            icon.fillCircle(0, 2, 12);
-            icon.lineStyle(2, 0xfef08a, 0.95);
-            icon.strokeCircle(0, 2, 9.5);
-            icon.fillStyle(0xb45309, 0.95);
-            icon.fillRoundedRect(-2, -4, 4, 12, 1.5);
-            icon.fillStyle(0xfef9c3, 0.85);
-            icon.fillRoundedRect(-1, -3, 2, 10, 1);
+            icon.fillStyle(0xb45309, 1).fillCircle(2, 3, 12);
+            icon.fillStyle(0xfbbf24, 1).fillCircle(0, 2, 12);
+            icon.lineStyle(2, 0xfef08a, 0.95).strokeCircle(0, 2, 9.5);
+            icon.fillStyle(0xb45309, 0.95).fillRoundedRect(-2, -4, 4, 12, 1.5);
         }
     }
 
     refreshInfo(level, currentGold) {
         this.level = level;
         const cost = this.getCost();
-        const affordable = currentGold >= cost;
+        const maxed = this.isMaxed();
+        const affordable = !maxed && cost !== null && currentGold >= cost;
+        const tag = this.def.scope === 'global' ? 'GLOBAL' : `Lv.${level}`;
 
-        this.badgeTitle.setText(`${this.def.title} • Lv.${level}`);
+        this.badgeTitle.setText(`${this.def.title} • ${tag}`);
         this.badgeEffect.setText(this.def.formatEffect(level));
-        this.badgeCost.setText(`Cost: ${cost} Gold`);
-        this.badgeCost.setColor(affordable ? '#34d399' : '#fca5a5');
+
+        if (maxed || cost === null) {
+            this.badgeCost.setText('MAXED');
+            this.badgeCost.setColor('#c4b5fd');
+        } else {
+            this.badgeCost.setText(`Cost: ${cost} Gold`);
+            this.badgeCost.setColor(affordable ? '#34d399' : '#fca5a5');
+        }
 
         const plaqueW = Math.max(
-            148,
-            Math.ceil(Math.max(this.badgeTitle.width, this.badgeEffect.width, this.badgeCost.width)) + 22
+            154,
+            Math.ceil(Math.max(this.badgeTitle.width, this.badgeEffect.width, this.badgeCost.width)) + 24
         );
         const plaqueH = 56;
         const bg = this.badgeBg;
         bg.clear();
-        bg.fillStyle(0x0f172a, 0.92);
-        bg.fillRoundedRect(-plaqueW * 0.5, -plaqueH * 0.5, plaqueW, plaqueH, 10);
-        bg.lineStyle(1.6, affordable ? 0x34d399 : this.def.accentColor, 0.85);
-        bg.strokeRoundedRect(-plaqueW * 0.5, -plaqueH * 0.5, plaqueW, plaqueH, 10);
+        bg.fillStyle(0x0f172a, 0.92).fillRoundedRect(-plaqueW * 0.5, -plaqueH * 0.5, plaqueW, plaqueH, 10);
+        bg.lineStyle(1.6, maxed ? 0xa78bfa : (affordable ? 0x34d399 : this.def.accentColor), 0.85)
+            .strokeRoundedRect(-plaqueW * 0.5, -plaqueH * 0.5, plaqueW, plaqueH, 10);
 
         this.drawPod(currentGold);
     }
@@ -295,9 +290,15 @@ export class UpgradeBlock {
         this.lastHitAt = now;
 
         this.playBumpAnimation();
-        const cost = this.getCost();
 
-        if (currentGold >= cost) {
+        if (this.isMaxed()) {
+            soundFX.playBump();
+            this.spawnFloatingLabel('ALREADY MAXED', '#c4b5fd');
+            return false;
+        }
+
+        const cost = this.getCost();
+        if (cost !== null && currentGold >= cost) {
             const nextLevel = this.level + 1;
             soundFX.playUpgrade();
 
@@ -309,8 +310,7 @@ export class UpgradeBlock {
                 lifespan: 380,
                 quantity: 14,
                 emitting: false
-            });
-            burst.setDepth(20);
+            }).setDepth(20);
             burst.explode(14);
             this.scene.time.delayedCall(420, () => burst.destroy());
 
