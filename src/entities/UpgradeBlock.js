@@ -53,15 +53,15 @@ export const UPGRADE_DEFINITIONS = {
         formatPurchase: () => '+50% GLOBAL CLONE GOLD!'
     },
     dash_unlock: {
-        title: 'SPACE DASH',
-        scope: 'global',
+        title: 'DASH SKILL',
+        scope: 'skill',
         maxLevel: 1,
         accentColor: 0x34d399,
         accentHex: '#34d399',
-        baseCost: 8,
+        baseCost: 12,
         growth: 1,
-        formatEffect: (level) => (level >= 1 ? 'UNLOCKED [SPACE]' : 'Unlock Dash [SPACE]'),
-        formatPurchase: () => 'DASH UNLOCKED [SPACE]!'
+        formatEffect: (level) => (level >= 1 ? 'UNLOCKED [SPACE / SHIFT]' : 'Unlock Dash [SPACE / SHIFT]'),
+        formatPurchase: () => 'DASH SKILL UNLOCKED!'
     }
 };
 
@@ -76,6 +76,7 @@ export class UpgradeBlock {
         this.scene = scene;
         this.platformData = platformData;
         this.upgradeId = platformData.id || 'gold_per_run';
+        this.levelId = platformData.levelId || 1;
         this.def = UPGRADE_DEFINITIONS[this.upgradeId] || UPGRADE_DEFINITIONS.gold_per_run;
         this.level = initialLevel;
         this.lastHitAt = 0;
@@ -157,6 +158,10 @@ export class UpgradeBlock {
         return this.level >= this.def.maxLevel;
     }
 
+    isGlobalOrSkill() {
+        return this.def.scope === 'global' || this.def.scope === 'skill';
+    }
+
     drawPod(currentGold) {
         const w = this.platformData.width;
         const h = this.platformData.height;
@@ -177,7 +182,7 @@ export class UpgradeBlock {
         g.fillStyle(0x020617, 0.42).fillRoundedRect(-hw + 4, -hh + 6, w, h, 12);
         g.fillStyle(0x334155, 1).fillRoundedRect(-hw - 3, -hh + 10, 6, h - 22, 3).fillRoundedRect(hw - 3, -hh + 10, 6, h - 22, 3);
         g.fillStyle(0x0f172a, 1).fillRoundedRect(-hw, -hh, w, h, 12);
-        g.fillStyle(this.def.scope === 'global' ? 0x7c3aed : 0xd97706, 1)
+        g.fillStyle(this.isGlobalOrSkill() ? 0x059669 : 0xd97706, 1)
             .fillRoundedRect(-hw + 3, -hh + 3, w - 6, 11, { tl: 9, tr: 9, bl: 3, br: 3 });
         g.fillStyle(0xfef08a, 0.65).fillRoundedRect(-hw + 8, -hh + 5, w - 16, 3, 1.5);
         g.fillStyle(affordable ? 0x064e3b : 0x1e293b, 0.95).fillRoundedRect(-hw + 8, -hh + 16, w - 16, h - 28, 7);
@@ -209,8 +214,8 @@ export class UpgradeBlock {
             icon.fillStyle(0xfbbf24, 1).fillCircle(0, 2, 5.5);
         } else if (this.upgradeId === 'dash_unlock') {
             icon.fillStyle(0x34d399, 1);
-            icon.fillTriangle(-8, -4, 4, 2, -8, 8);
-            icon.fillTriangle(2, -4, 14, 2, 2, 8);
+            icon.fillTriangle(-9, -5, 4, 2, -9, 9);
+            icon.fillTriangle(1, -5, 14, 2, 1, 9);
         } else {
             icon.fillStyle(0xb45309, 1).fillCircle(2, 3, 12);
             icon.fillStyle(0xfbbf24, 1).fillCircle(0, 2, 12);
@@ -224,7 +229,9 @@ export class UpgradeBlock {
         const cost = this.getCost();
         const maxed = this.isMaxed();
         const affordable = !maxed && cost !== null && currentGold >= cost;
-        const tag = this.def.scope === 'global' ? 'GLOBAL' : `Lv.${level}`;
+        const tag = this.def.scope === 'skill'
+            ? 'SKILL'
+            : (this.def.scope === 'global' ? 'GLOBAL' : `LVL ${this.levelId} • Lv.${level}`);
 
         this.badgeTitle.setText(`${this.def.title} • ${tag}`);
         this.badgeEffect.setText(this.def.formatEffect(level));

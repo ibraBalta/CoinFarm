@@ -59,6 +59,94 @@ class SoundFXManager {
         osc.stop(now + 0.15);
     }
 
+    playDash() {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(170, now + 0.14);
+
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+        osc.connect(gain);
+        gain.connect(this.outputNode);
+        osc.start(now);
+        osc.stop(now + 0.16);
+    }
+
+    playElevatorDoor() {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.linearRampToValueAtTime(195, now + 0.18);
+
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+
+        osc.connect(gain);
+        gain.connect(this.outputNode);
+        osc.start(now);
+        osc.stop(now + 0.21);
+    }
+
+    playElevatorMove(goingUp = true) {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+
+        osc.type = 'sine';
+        const startF = goingUp ? 130 : 210;
+        const endF = goingUp ? 230 : 120;
+        osc.frequency.setValueAtTime(startF, now);
+        osc.frequency.exponentialRampToValueAtTime(endF, now + 0.95);
+
+        gain.gain.setValueAtTime(0.07, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
+
+        osc.connect(gain);
+        gain.connect(this.outputNode);
+        osc.start(now);
+        osc.stop(now + 1.02);
+    }
+
+    playElevatorArrive() {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+
+        const notes = [587.33, 880];
+        notes.forEach((freq, i) => {
+            const now = ctx.currentTime + i * 0.08;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now);
+
+            gain.gain.setValueAtTime(0.11, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+
+            osc.connect(gain);
+            gain.connect(this.outputNode);
+            osc.start(now);
+            osc.stop(now + 0.29);
+        });
+    }
+
     playBounce() {
         const ctx = this.ensureContext();
         if (!ctx) return;

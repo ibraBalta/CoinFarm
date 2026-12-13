@@ -1,8 +1,25 @@
 import { cgSDK } from '../sdk/crazygames.js';
+import { UPGRADE_DEFINITIONS } from '../entities/UpgradeBlock.js';
 
-const PROGRESS_STORAGE_KEY = 'jumpfarm_progress_v2';
-const REPLAY_STORAGE_KEY = 'jumpfarm_replay_v2';
+const PROGRESS_STORAGE_KEY = 'jumpfarm_progress_v3';
+const LEGACY_PROGRESS_KEY = 'jumpfarm_progress_v2';
+const REPLAY_STORAGE_PREFIX = 'jumpfarm_replay_v3_lvl_';
+const LEGACY_REPLAY_KEY = 'jumpfarm_replay_v2';
 const MUTE_STORAGE_KEY = 'jumpfarm_muted_v1';
+
+export const MAX_AVAILABLE_LEVEL = 2;
+
+function createEmptyLevelState() {
+    return {
+        upgrades: {
+            gold_per_run: 0,
+            clone_count: 0,
+            clone_gold: 0
+        },
+        bestTimeMs: null,
+        bestRunRecording: []
+    };
+}
 
 export class ProgressManager {
     constructor() {
@@ -12,30 +29,87 @@ export class ProgressManager {
     resetState() {
         this.gold = 0;
         this.unlockedLevel = 1;
-        this.completedLevels = [1];
+        this.completedLevels = [];
 
-        this.goldUpgradeLevel = 0;
-        this.cloneUpgradeLevel = 0;
-        this.cloneGoldUpgradeLevel = 0;
-        this.cloneGlobal50Level = 0; // Global upgrade (max 1): +50% clone gold across all levels
-        this.dashUpgradeLevel = 0;    // Dash unlock (Space)
+        this.levelStates = {
+            1: createEmptyLevelState(),
+            2: createEmptyLevelState()
+        };
 
-        this.goldPerRun = 1;
-        this.cloneCount = 1;
-        this.cloneGoldPerRun = 0.1;
-        this.hasDash = false;
-
-        this.bestTimeMs = null;
-        this.bestRunRecording = [];
+        this.globalUpgrades = {
+            dash_unlock: 0,
+            clone_gold_global_50: 0
+        };
     }
 
-    _recomputeDerivedStats() {
-        this.goldPerRun = 1 + this.goldUpgradeLevel;
-        this.cloneCount = 1 + this.cloneUpgradeLevel;
-        const baseCloneGold = Math.round((1 + this.cloneGoldUpgradeLevel) * 10) / 100;
-        const globalMult = this.cloneGlobal50Level >= 1 ? 1.5 : 1;
-        this.cloneGoldPerRun = Math.round(baseCloneGold * globalMult * 1000) / 1000;
-        this.hasDash = this.dashUpgradeLevel >= 1;
+    ensureLevelState(levelId) {
+        const id = Number(levelId) || 1;
+        if (!this.levelStates[id]) {
+            this.levelStates[id] = createEmptyLevelState();
+        }
+        return this.levelStates[id];
+    }
+
+    get hasDash() {
+        return (this.globalUpgrades.dash_unlock || 0) >= 1;
+    }
+
+    get globalCloneGoldMultiplier() {
+        return (this.globalUpgrades.clone_gold_global_50 || 0) >= 1 ? 1.5 : 1;
+    }
+
+    // Compatibilité avec les accesseurs existants (niveau 1 par défaut)
+    get goldUpgradeLevel() { return this.getUpgradeLevel('gold_per_run', 1); }
+    get cloneUpgradeLevel() { return this.getUpgradeLevel('clone_count', 1); }
+    get cloneGoldUpgradeLevel() { return this.getUpgradeLevel('clone_gold', 1); }
+    get goldPerRun() { return this.getGoldPerRun(1); }
+    get cloneCount() { return this.getCloneCount(1); }
+    get cloneGoldPerRun() { return this.getCloneGoldPerRun(1); }
+    get bestTimeMs() { return this.getBestTimeMs(1); }
+    get bestRunRecording() { return this.getBestRunRecording(1); }
+
+    getGoldPerRun(levelId = 1) {
+        return 1 + this.getUpgradeLevel('gold_per_run', levelId);
+    }
+
+    getCloneCount(levelId = 1) {
+        return 1 + this.getUpgradeLevel('clone_count', levelId);
+    }
+
+    getCloneGoldPerRun(levelId = 1) {
+        const base = (1 + this.getUpgradeLevel('clone_gold', levelId)) * 0.1;
+        return Math.round(base * this.globalCloneGoldMultiplier * 100) / 100;
+    }
+
+    getBestTimeMs(levelId = 1) {
+        return this.ensureLevelState(levelId).bestTimeMs;
+    }
+
+    getBestRunRecording(levelId = 1) {
+        return this.ensureLevelState(levelId).bestRunRecording;
+    }
+
+    getUpgradeLevel(upgradeId, levelId = 1) {
+        const def = UPGRADE_DEFINITIONS[upgradeId];
+        if (def && (def.scope === 'global' || def.scope === 'skill')) {
+            return this.globalUpgrades[upgradeId] || 0;
+        }
+        const lvlState = this.ensureLevelState(levelId);
+        return lvlState.upgrades[upgradeId] || 0;
+    }
+
+    applyUpgrade(upgradeId, cost, nextLevel, levelId = 1) {
+        this.gold = Math.max(0, Math.round((this.gold - cost) * 1000) / 1000);
+        const def = UPGRADE_DEFINITIONS[upgradeId];
+
+        if (def && (def.scope === 'global' || def.scope === 'skill')) {
+            this.globalUpgrades[upgradeId] = nextLevel;
+        } else {
+            const lvlState = this.ensureLevelState(levelId);
+            lvlState.upgrades[upgradeId] = nextLevel;
+        }
+
+        this.save(false);
     }
 
     load() {
@@ -53,68 +127,130 @@ export class ProgressManager {
                     this.gold = Math.round(parsed.gold * 1000) / 1000;
                 }
                 if (Array.isArray(parsed.completedLevels)) {
-                    this.completedLevels = [...new Set(parsed.completedLevels.filter((n) => Number.isInteger(n) && n >= 1))];
-                    if (!this.completedLevels.includes(1)) this.completedLevels.unshift(1);
+                    this.completedLevels = [
+                        ...new Set(
+                            parsed.completedLevels.filter(
+                                (n) => Number.isInteger(n) && n >= 1 && n <= MAX_AVAILABLE_LEVEL
+                            )
+                        )
+                    ];
                 }
-                const maxUnlockedFromCompleted = this.completedLevels.reduce((acc, lvl) => Math.max(acc, lvl + 1), 1);
+                const maxUnlockedFromCompleted = this.completedLevels.reduce(
+                    (acc, lvl) => Math.max(acc, lvl + 1),
+                    1
+                );
                 if (Number.isFinite(parsed.unlockedLevel) && parsed.unlockedLevel >= 1) {
-                    this.unlockedLevel = Math.min(2, Math.max(Math.floor(parsed.unlockedLevel), maxUnlockedFromCompleted));
+                    this.unlockedLevel = Math.min(
+                        MAX_AVAILABLE_LEVEL,
+                        Math.max(Math.floor(parsed.unlockedLevel), maxUnlockedFromCompleted)
+                    );
                 } else {
-                    this.unlockedLevel = Math.min(2, maxUnlockedFromCompleted);
+                    this.unlockedLevel = Math.min(MAX_AVAILABLE_LEVEL, maxUnlockedFromCompleted);
                 }
 
-                if (Number.isFinite(parsed.goldUpgradeLevel) && parsed.goldUpgradeLevel >= 0) {
-                    this.goldUpgradeLevel = Math.floor(parsed.goldUpgradeLevel);
+                if (parsed.globalUpgrades && typeof parsed.globalUpgrades === 'object') {
+                    Object.keys(parsed.globalUpgrades).forEach((key) => {
+                        const val = Number(parsed.globalUpgrades[key]);
+                        if (Number.isFinite(val) && val >= 0) {
+                            this.globalUpgrades[key] = Math.floor(val);
+                        }
+                    });
                 }
-                if (Number.isFinite(parsed.cloneUpgradeLevel) && parsed.cloneUpgradeLevel >= 0) {
-                    this.cloneUpgradeLevel = Math.floor(parsed.cloneUpgradeLevel);
-                }
-                if (Number.isFinite(parsed.cloneGoldUpgradeLevel) && parsed.cloneGoldUpgradeLevel >= 0) {
-                    this.cloneGoldUpgradeLevel = Math.floor(parsed.cloneGoldUpgradeLevel);
-                }
-                if (Number.isFinite(parsed.cloneGlobal50Level) && parsed.cloneGlobal50Level >= 0) {
-                    this.cloneGlobal50Level = Math.min(1, Math.floor(parsed.cloneGlobal50Level));
-                }
-                if (Number.isFinite(parsed.dashUpgradeLevel) && parsed.dashUpgradeLevel >= 0) {
-                    this.dashUpgradeLevel = Math.min(1, Math.floor(parsed.dashUpgradeLevel));
-                }
-                if (Number.isFinite(parsed.bestTimeMs) && parsed.bestTimeMs > 0) {
-                    this.bestTimeMs = parsed.bestTimeMs;
-                }
-            }
 
-            const rawReplay = cgSDK.getDataItem(REPLAY_STORAGE_KEY);
-            if (rawReplay) {
-                const parsedReplay = JSON.parse(rawReplay);
-                if (Array.isArray(parsedReplay) && parsedReplay.length > 0) {
-                    this.bestRunRecording = parsedReplay;
+                if (parsed.levelStates && typeof parsed.levelStates === 'object') {
+                    for (let id = 1; id <= MAX_AVAILABLE_LEVEL; id++) {
+                        const savedLvl = parsed.levelStates[id];
+                        if (!savedLvl) continue;
+                        const target = this.ensureLevelState(id);
+                        if (savedLvl.upgrades && typeof savedLvl.upgrades === 'object') {
+                            Object.keys(savedLvl.upgrades).forEach((uKey) => {
+                                const val = Number(savedLvl.upgrades[uKey]);
+                                if (Number.isFinite(val) && val >= 0) {
+                                    target.upgrades[uKey] = Math.floor(val);
+                                }
+                            });
+                        }
+                        if (Number.isFinite(savedLvl.bestTimeMs) && savedLvl.bestTimeMs > 0) {
+                            target.bestTimeMs = savedLvl.bestTimeMs;
+                        }
+                    }
+                }
+
+                for (let id = 1; id <= MAX_AVAILABLE_LEVEL; id++) {
+                    const rawReplay = cgSDK.getDataItem(`${REPLAY_STORAGE_PREFIX}${id}`);
+                    if (rawReplay) {
+                        const parsedReplay = JSON.parse(rawReplay);
+                        if (Array.isArray(parsedReplay) && parsedReplay.length > 0) {
+                            this.ensureLevelState(id).bestRunRecording = parsedReplay;
+                        }
+                    }
+                }
+            } else {
+                // Migration depuis la sauvegarde v2 si présente
+                const legacyRaw = cgSDK.getDataItem(LEGACY_PROGRESS_KEY);
+                if (legacyRaw) {
+                    const legacy = JSON.parse(legacyRaw);
+                    if (Number.isFinite(legacy.gold) && legacy.gold >= 0) {
+                        this.gold = Math.round(legacy.gold * 1000) / 1000;
+                    }
+                    const lvl1 = this.ensureLevelState(1);
+                    if (Number.isFinite(legacy.goldUpgradeLevel)) {
+                        lvl1.upgrades.gold_per_run = Math.max(0, Math.floor(legacy.goldUpgradeLevel));
+                    }
+                    if (Number.isFinite(legacy.cloneUpgradeLevel)) {
+                        lvl1.upgrades.clone_count = Math.max(0, Math.floor(legacy.cloneUpgradeLevel));
+                    }
+                    if (Number.isFinite(legacy.cloneGoldUpgradeLevel)) {
+                        lvl1.upgrades.clone_gold = Math.max(0, Math.floor(legacy.cloneGoldUpgradeLevel));
+                    }
+                    if (Number.isFinite(legacy.bestTimeMs) && legacy.bestTimeMs > 0) {
+                        lvl1.bestTimeMs = legacy.bestTimeMs;
+                    }
+                    const legacyReplayRaw = cgSDK.getDataItem(LEGACY_REPLAY_KEY);
+                    if (legacyReplayRaw) {
+                        const parsedReplay = JSON.parse(legacyReplayRaw);
+                        if (Array.isArray(parsedReplay) && parsedReplay.length > 0) {
+                            lvl1.bestRunRecording = parsedReplay;
+                        }
+                    }
+                    this.save(true, 1);
                 }
             }
         } catch {
             // Storage unavailable
         }
-
-        this._recomputeDerivedStats();
     }
 
-    save(includeReplay = false) {
+    save(includeReplay = false, replayLevelId = 1) {
         try {
+            const serializedLevels = {};
+            for (let id = 1; id <= MAX_AVAILABLE_LEVEL; id++) {
+                const st = this.ensureLevelState(id);
+                serializedLevels[id] = {
+                    upgrades: { ...st.upgrades },
+                    bestTimeMs: st.bestTimeMs
+                };
+            }
+
             cgSDK.setDataItem(
                 PROGRESS_STORAGE_KEY,
                 JSON.stringify({
                     gold: this.gold,
                     unlockedLevel: this.unlockedLevel,
                     completedLevels: this.completedLevels,
-                    goldUpgradeLevel: this.goldUpgradeLevel,
-                    cloneUpgradeLevel: this.cloneUpgradeLevel,
-                    cloneGoldUpgradeLevel: this.cloneGoldUpgradeLevel,
-                    cloneGlobal50Level: this.cloneGlobal50Level,
-                    dashUpgradeLevel: this.dashUpgradeLevel,
-                    bestTimeMs: this.bestTimeMs
+                    globalUpgrades: { ...this.globalUpgrades },
+                    levelStates: serializedLevels
                 })
             );
-            if (includeReplay && this.bestRunRecording.length > 0) {
-                cgSDK.setDataItem(REPLAY_STORAGE_KEY, JSON.stringify(this.bestRunRecording));
+
+            if (includeReplay) {
+                const st = this.ensureLevelState(replayLevelId);
+                if (st.bestRunRecording.length > 0) {
+                    cgSDK.setDataItem(
+                        `${REPLAY_STORAGE_PREFIX}${replayLevelId}`,
+                        JSON.stringify(st.bestRunRecording)
+                    );
+                }
             }
         } catch {
             // Ignore storage quota / access errors
@@ -123,28 +259,16 @@ export class ProgressManager {
 
     clearStorage() {
         cgSDK.removeDataItem(PROGRESS_STORAGE_KEY);
-        cgSDK.removeDataItem(REPLAY_STORAGE_KEY);
+        cgSDK.removeDataItem(LEGACY_PROGRESS_KEY);
+        cgSDK.removeDataItem(LEGACY_REPLAY_KEY);
+        for (let id = 1; id <= MAX_AVAILABLE_LEVEL; id++) {
+            cgSDK.removeDataItem(`${REPLAY_STORAGE_PREFIX}${id}`);
+        }
         this.resetState();
     }
 
     saveMutePreference(isMuted) {
         cgSDK.setDataItem(MUTE_STORAGE_KEY, isMuted ? 'true' : 'false');
-    }
-
-    getUpgradeLevel(upgradeId) {
-        switch (upgradeId) {
-            case 'clone_count':
-                return this.cloneUpgradeLevel;
-            case 'clone_gold':
-                return this.cloneGoldUpgradeLevel;
-            case 'clone_gold_global_50':
-                return this.cloneGlobal50Level;
-            case 'dash_unlock':
-                return this.dashUpgradeLevel;
-            case 'gold_per_run':
-            default:
-                return this.goldUpgradeLevel;
-        }
     }
 
     addGold(amount) {
@@ -154,32 +278,13 @@ export class ProgressManager {
         return true;
     }
 
-    applyUpgrade(upgradeId, cost, nextLevel) {
-        this.gold = Math.max(0, Math.round((this.gold - cost) * 1000) / 1000);
-
-        if (upgradeId === 'clone_count') {
-            this.cloneUpgradeLevel = nextLevel;
-        } else if (upgradeId === 'clone_gold') {
-            this.cloneGoldUpgradeLevel = nextLevel;
-        } else if (upgradeId === 'clone_gold_global_50') {
-            this.cloneGlobal50Level = Math.min(1, nextLevel);
-        } else if (upgradeId === 'dash_unlock') {
-            this.dashUpgradeLevel = Math.min(1, nextLevel);
-        } else {
-            this.goldUpgradeLevel = nextLevel;
-        }
-
-        this._recomputeDerivedStats();
-        this.save(false);
-    }
-
     markLevelCompleted(levelId) {
         const id = Number(levelId) || 1;
         if (!this.completedLevels.includes(id)) {
             this.completedLevels.push(id);
         }
         const nextLevel = id + 1;
-        if (nextLevel <= 2 && this.unlockedLevel < nextLevel) {
+        if (nextLevel <= MAX_AVAILABLE_LEVEL && this.unlockedLevel < nextLevel) {
             this.unlockedLevel = nextLevel;
         }
         this.save(false);
@@ -187,15 +292,17 @@ export class ProgressManager {
 
     isLevelUnlocked(levelId) {
         if (levelId <= 1) return true;
+        if (levelId > MAX_AVAILABLE_LEVEL) return false;
         return this.unlockedLevel >= levelId && this.completedLevels.includes(levelId - 1);
     }
 
-    tryUpdateRecord(finalTimeMs, recording) {
-        const isNewRecord = this.bestTimeMs === null || finalTimeMs < this.bestTimeMs;
+    tryUpdateRecord(levelId, finalTimeMs, recording) {
+        const st = this.ensureLevelState(levelId);
+        const isNewRecord = st.bestTimeMs === null || finalTimeMs < st.bestTimeMs;
         if (isNewRecord) {
-            this.bestTimeMs = finalTimeMs;
-            this.bestRunRecording = recording.slice();
-            this.save(true);
+            st.bestTimeMs = finalTimeMs;
+            st.bestRunRecording = recording.slice();
+            this.save(true, levelId);
         }
         return isNewRecord;
     }

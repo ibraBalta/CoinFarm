@@ -1,6 +1,8 @@
 import { UpgradeBlock } from '../entities/UpgradeBlock.js';
 import { RecordScreen } from '../ui/RecordScreen.js';
-import { ELEVATOR_ZONE, LEVEL1_ENTRY_X, LEVEL2_HUB_OFFSET_X } from '../levels/level1.js';
+import { MAX_AVAILABLE_LEVEL } from '../managers/ProgressManager.js';
+
+const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 3));
 
 export class LevelBuilder {
     constructor(scene) {
@@ -76,6 +78,10 @@ export class LevelBuilder {
     createCasinoBackground(level) {
         const s = this.scene;
         const { width, height } = s.scale;
+        const theme = level?.theme || {};
+        const topColor = theme.skyTop ?? 0x0b0510;
+        const midColor = theme.skyMid ?? 0x1e0916;
+        const bottomColor = theme.skyBottom ?? 0x331119;
 
         this._ensureBackgroundTextures();
 
@@ -88,9 +94,9 @@ export class LevelBuilder {
 
         const redrawResponsiveLayers = (w, h) => {
             backdrop.clear();
-            backdrop.fillGradientStyle(0x0b0510, 0x0b0510, 0x1e0916, 0x1e0916, 1);
+            backdrop.fillGradientStyle(topColor, topColor, midColor, midColor, 1);
             backdrop.fillRect(0, 0, w, h * 0.58);
-            backdrop.fillGradientStyle(0x1e0916, 0x1e0916, 0x331119, 0x331119, 1);
+            backdrop.fillGradientStyle(midColor, midColor, bottomColor, bottomColor, 1);
             backdrop.fillRect(0, h * 0.57, w, h * 0.44);
 
             patternLayer.setSize(w, h);
@@ -121,7 +127,7 @@ export class LevelBuilder {
         });
     }
 
-    createCampaignDecor(progress) {
+    createCampaignDecor(progress, startDoorsClosed = false) {
         const s = this.scene;
         s.campaignDecorContainer.removeAll(true);
         s.campaignForegroundContainer.removeAll(true);
@@ -129,50 +135,142 @@ export class LevelBuilder {
             s.recordScreen.destroy();
             s.recordScreen = null;
         }
+        if (s.elevatorCabin) {
+            s.elevatorCabin.destroy();
+            s.elevatorCabin = null;
+        }
 
-        // Ascenseur à gauche du hub
-        const elevTopY = ELEVATOR_ZONE.y - ELEVATOR_ZONE.height;
-        const elevW = ELEVATOR_ZONE.width;
-        const elevH = ELEVATOR_ZONE.height;
-        const elevLeft = ELEVATOR_ZONE.x - elevW * 0.5;
+        const level = s.currentLevelData;
+        const hub = level?.hub;
+        if (!hub) return;
 
-        const elevG = s.add.graphics();
-        elevG.fillStyle(0x0f172a, 0.85).fillRoundedRect(elevLeft, elevTopY, elevW, elevH, 10);
-        elevG.lineStyle(2, 0xfbbf24, 0.85).strokeRoundedRect(elevLeft, elevTopY, elevW, elevH, 10);
-        elevG.lineStyle(1, 0x94a3b8, 0.35).beginPath().moveTo(ELEVATOR_ZONE.x, elevTopY + 8).lineTo(ELEVATOR_ZONE.x, elevTopY + elevH - 8).strokePath();
+        const floorId = level.id || 1;
+        const elev = hub.elevatorZone;
+        const elevW = elev.width;
+        const elevH = elev.height;
+        const elevLeft = elev.x - elevW * 0.5;
+        const elevTopY = elev.y - elevH;
 
-        const elevLabel = s.add.text(ELEVATOR_ZONE.x, elevTopY - 14, 'LIFT ▲▼', {
-            fontFamily: 'system-ui, -apple-system, sans-serif',
-            fontSize: '11px',
+        // Gaine verticale de l'ascenseur (traverse le plafond vers l'étage du dessus / le sol vers l'étage du dessous)
+        const shaftG = s.add.graphics();
+        const shaftTop = floorId < MAX_AVAILABLE_LEVEL ? -40 : elevTopY - 24;
+        const shaftBottom = floorId > 1 ? level.worldHeight + 40 : elev.y;
+
+        shaftG.fillStyle(0x020617, 0.55).fillRect(elevLeft + 6, shaftTop, elevW - 12, shaftBottom - shaftTop);
+        shaftG.lineStyle(2, 0x334155, 0.85)
+            .beginPath()
+            .moveTo(elevLeft + 8, shaftTop).lineTo(elevLeft + 8, shaftBottom)
+            .moveTo(elevLeft + elevW - 8, shaftTop).lineTo(elevLeft + elevW - 8, shaftBottom)
+            .strokePath();
+
+        // Câbles métalliques centraux
+        shaftG.lineStyle(1.5, 0x94a3b8, 0.45)
+            .beginPath()
+            .moveTo(elev.x - 10, shaftTop).lineTo(elev.x - 10, elevTopY)
+            .moveTo(elev.x + 10, shaftTop).lineTo(elev.x + 10, elevTopY)
+            .strokePath();
+
+        s.campaignDecorContainer.add(shaftG);
+
+        if (floorId < MAX_AVAILABLE_LEVEL) {
+            const upSign = s.add.text(elev.x, elevTopY - 22, `▲ FLOOR ${floorId + 1} ABOVE`, {
+                fontFamily: 'system-ui, -apple-system, sans-serif',
+                fontSize: '10px',
+                fontWeight: '900',
+                color: '#34d399',
+                stroke: '#020617',
+                strokeThickness: 3,
+                resolution: TEXT_RESOLUTION
+            }).setOrigin(0.5);
+            s.campaignDecorContainer.add(upSign);
+        }
+
+        if (floorId > 1) {
+            const downSign = s.add.text(elev.x, elev.y + 20, `▼ FLOOR ${floorId - 1} BELOW`, {
+                fontFamily: 'system-ui, -apple-system, sans-serif',
+                fontSize: '10px',
+                fontWeight: '900',
+                color: '#38bdf8',
+                stroke: '#020617',
+                strokeThickness: 3,
+                resolution: TEXT_RESOLUTION
+            }).setOrigin(0.5);
+            s.campaignDecorContainer.add(downSign);
+        }
+
+        // Cabine d'ascenseur mobile (ancrée au sol elev.y)
+        const cabin = s.add.container(elev.x, elev.y).setDepth(6);
+        const cabinBg = s.add.graphics();
+        cabinBg.fillStyle(0x0f172a, 0.92).fillRoundedRect(-elevW * 0.5, -elevH, elevW, elevH, 10);
+        cabinBg.fillStyle(0xfef08a, 0.08).fillRoundedRect(-elevW * 0.5 + 6, -elevH + 22, elevW - 12, elevH - 28, 6);
+        cabinBg.lineStyle(2.4, 0xfbbf24, 0.95).strokeRoundedRect(-elevW * 0.5, -elevH, elevW, elevH, 10);
+
+        // Bandeau d'affichage d'étage sur la cabine
+        cabinBg.fillStyle(0x1e293b, 1).fillRoundedRect(-28, -elevH + 5, 56, 16, 4);
+        const floorDisplay = s.add.text(0, -elevH + 13, `FLOOR ${floorId}`, {
+            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+            fontSize: '10px',
             fontWeight: '900',
             color: '#fef08a',
-            resolution: Math.max(2, Math.min(window.devicePixelRatio || 2, 3))
+            resolution: TEXT_RESOLUTION
         }).setOrigin(0.5);
 
-        s.campaignDecorContainer.add([elevG, elevLabel]);
+        cabin.add([cabinBg, floorDisplay]);
+        s.elevatorCabin = cabin;
+        s.elevatorCabinDisplay = floorDisplay;
 
-        // Pancarte Hub Level 2
-        const l2Sign = s.add.text(LEVEL2_HUB_OFFSET_X + 260, 445, 'LEVEL 2 HUB', {
-            fontFamily: 'system-ui, -apple-system, sans-serif',
-            fontSize: '16px',
-            fontWeight: '900',
-            color: '#c4b5fd',
-            resolution: Math.max(2, Math.min(window.devicePixelRatio || 2, 3))
-        }).setOrigin(0.5);
-        s.campaignDecorContainer.add(l2Sign);
+        // Portes coulissantes (premier plan devant le joueur pendant le trajet)
+        const doorContainer = s.add.container(elev.x, elev.y).setDepth(12);
+        const doorW = (elevW - 12) * 0.5;
+        const doorH = elevH - 26;
+        const doorTop = -elevH + 22;
 
-        // Record monitor Level 1
-        s.recordScreen = new RecordScreen(s, 1075, 580);
-        s.recordScreen.updateData(progress.bestTimeMs, progress.cloneGoldPerRun, progress.goldPerRun);
+        const leftDoor = s.add.graphics();
+        leftDoor.fillStyle(0x1e293b, 0.94).fillRoundedRect(0, doorTop, doorW, doorH, { tl: 4, tr: 0, bl: 4, br: 0 });
+        leftDoor.lineStyle(1.5, 0xfbbf24, 0.7).strokeRoundedRect(0, doorTop, doorW, doorH, { tl: 4, tr: 0, bl: 4, br: 0 });
 
-        // Portail d'entrée Level 1 aligné dans l'ouverture (y: 438 -> sol y: 580)
+        const rightDoor = s.add.graphics();
+        rightDoor.fillStyle(0x1e293b, 0.94).fillRoundedRect(0, doorTop, doorW, doorH, { tl: 0, tr: 4, bl: 0, br: 4 });
+        rightDoor.lineStyle(1.5, 0xfbbf24, 0.7).strokeRoundedRect(0, doorTop, doorW, doorH, { tl: 0, tr: 4, bl: 0, br: 4 });
+
+        const closedLeftX = -doorW;
+        const closedRightX = 0;
+        const openLeftX = -elevW * 0.5 + 3;
+        const openRightX = elevW * 0.5 - 3 - doorW * 0.25;
+
+        leftDoor.scaleX = startDoorsClosed ? 1 : 0.22;
+        rightDoor.scaleX = startDoorsClosed ? 1 : 0.22;
+        leftDoor.x = startDoorsClosed ? closedLeftX : openLeftX;
+        rightDoor.x = startDoorsClosed ? closedRightX : openRightX;
+
+        doorContainer.add([leftDoor, rightDoor]);
+        s.elevatorDoorContainer = doorContainer;
+        s.elevatorDoors = {
+            leftDoor,
+            rightDoor,
+            closedLeftX,
+            closedRightX,
+            openLeftX,
+            openRightX,
+            isClosed: startDoorsClosed
+        };
+
+        // Écran de record du hub (spécifique au niveau actuel)
+        s.recordScreen = new RecordScreen(s, hub.recordScreen.x, hub.recordScreen.y, floorId);
+        s.recordScreen.updateData(
+            progress.getBestTimeMs(floorId),
+            progress.getCloneGoldPerRun(floorId),
+            progress.getGoldPerRun(floorId)
+        );
+
+        // Portail d'entrée vers le stage
         const gateTopY = 438;
         const gateBottomY = 580;
         const gateHeight = gateBottomY - gateTopY;
 
         const gateBeam = s.add.graphics();
-        gateBeam.fillStyle(0x34d399, 0.16).fillRect(LEVEL1_ENTRY_X - 8, gateTopY, 16, gateHeight);
-        gateBeam.fillStyle(0x6ee7b7, 0.55).fillRect(LEVEL1_ENTRY_X - 1.5, gateTopY, 3, gateHeight);
+        gateBeam.fillStyle(0x34d399, 0.16).fillRect(hub.entryX - 8, gateTopY, 16, gateHeight);
+        gateBeam.fillStyle(0x6ee7b7, 0.55).fillRect(hub.entryX - 1.5, gateTopY, 3, gateHeight);
         s.campaignForegroundContainer.add(gateBeam);
 
         s.tweens.add({
@@ -185,6 +283,39 @@ export class LevelBuilder {
         });
     }
 
+    setElevatorDoorsClosed(closed, durationMs = 220, onComplete = null) {
+        const s = this.scene;
+        const doors = s.elevatorDoors;
+        if (!doors) {
+            if (onComplete) onComplete();
+            return;
+        }
+        if (doors.isClosed === closed) {
+            if (onComplete) onComplete();
+            return;
+        }
+        doors.isClosed = closed;
+
+        s.tweens.killTweensOf([doors.leftDoor, doors.rightDoor]);
+        s.tweens.add({
+            targets: doors.leftDoor,
+            x: closed ? doors.closedLeftX : doors.openLeftX,
+            scaleX: closed ? 1 : 0.22,
+            duration: durationMs,
+            ease: 'Cubic.easeOut'
+        });
+        s.tweens.add({
+            targets: doors.rightDoor,
+            x: closed ? doors.closedRightX : doors.openRightX,
+            scaleX: closed ? 1 : 0.22,
+            duration: durationMs,
+            ease: 'Cubic.easeOut',
+            onComplete: () => {
+                if (onComplete) onComplete();
+            }
+        });
+    }
+
     buildLevelEntities(level, progress) {
         const s = this.scene;
         s.activeColliders = [];
@@ -192,7 +323,8 @@ export class LevelBuilder {
 
         sortedPlatforms.forEach((p) => {
             if (p.type === 'upgrade_block') {
-                const initialLvl = progress.getUpgradeLevel(p.id);
+                const lvlId = p.levelId || level.id || 1;
+                const initialLvl = progress.getUpgradeLevel(p.id, lvlId);
                 const ub = new UpgradeBlock(s, p, initialLvl, progress.gold);
                 s.upgradeBlocks.push(ub);
                 s.upgradeBlockByPlatform.set(p, ub);
