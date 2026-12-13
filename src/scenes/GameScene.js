@@ -49,7 +49,6 @@ export class GameScene extends Phaser.Scene {
             this.currentLevelData = data.levelData;
         }
         this.arrivingFromFloor = data?.arrivingFromFloor || null;
-        this.spawnAtLevelEntrance = Boolean(data?.spawnAtLevelEntrance);
         this.levelCompleted = false;
         this.isDead = false;
         this.isRidingElevator = false;
@@ -94,18 +93,11 @@ export class GameScene extends Phaser.Scene {
         const arrivingViaElevator = Boolean(this.arrivingFromFloor && level.hub?.elevatorZone);
         this.builder.createCampaignDecor(this.progress, arrivingViaElevator);
 
-        let spawnPos = level.spawn;
-        if (arrivingViaElevator) {
-            spawnPos = { x: level.hub.elevatorZone.x, y: level.hub.elevatorZone.y };
-        } else if (this.spawnAtLevelEntrance) {
-            spawnPos = this.getLevelEntrancePosition(level);
-        }
+        const spawnPos = arrivingViaElevator
+            ? { x: level.hub.elevatorZone.x, y: level.hub.elevatorZone.y }
+            : level.spawn;
 
         this.player = new CoinPlayer(this, spawnPos.x, spawnPos.y);
-        if (this.spawnAtLevelEntrance) {
-            this.player.facing = 1;
-            this.player.turnAngle = 1;
-        }
         this.player.unlockAbility('dash', this.progress.hasDash);
         this.syncClones(true);
 
@@ -198,6 +190,7 @@ export class GameScene extends Phaser.Scene {
         const targetLevel = this.levelsById[targetId];
         if (!targetLevel) return;
 
+        this.tweens.killAll();
         this.isDead = false;
         this.levelCompleted = false;
         this.isRidingElevator = false;
@@ -205,24 +198,48 @@ export class GameScene extends Phaser.Scene {
         this.levelRunTimeMs = 0;
         this.currentRunRecording = [];
         this.hud?.setElevatorVisible(false);
-        this.hud?.syncVisibility();
 
-        if (targetId === this.currentLevelId) {
-            const entrancePos = this.getLevelEntrancePosition(this.currentLevelData);
-            this.player.setVisible(true);
-            this.player.resetState(entrancePos.x, entrancePos.y);
-            this.player.facing = 1;
-            this.player.turnAngle = 1;
-            this.updateCameraZoneBounds();
-            return;
+        const entrancePos = this.getLevelEntrancePosition(targetLevel);
+
+        if (targetId !== this.currentLevelId) {
+            this.progress.snapshotLevelCloneTimers(this.currentLevelId, this.clones);
+            this.currentLevelData = targetLevel;
+            this.physics.world.setBounds(0, -500, targetLevel.worldWidth, targetLevel.worldHeight + 700);
+
+            this.levelVisuals.removeAll(true);
+            this.campaignDecorContainer.removeAll(true);
+            this.campaignForegroundContainer.removeAll(true);
+            this.activeColliders = [];
+            this.upgradeBlocks.forEach((ub) => ub.destroy());
+            this.upgradeBlocks = [];
+            this.upgradeBlockByPlatform.clear();
+
+            if (this.goalContainer) {
+                this.goalContainer.destroy();
+                this.goalContainer = null;
+            }
+            if (this.recordScreen) {
+                this.recordScreen.destroy();
+                this.recordScreen = null;
+            }
+
+            this.builder.createCampaignDecor(this.progress, false);
+            this.builder.buildLevelEntities(targetLevel, this.progress);
+            this.syncClones(true);
+            cgSDK.setGameContext({ level: targetLevel.id });
         }
 
-        this.progress.snapshotLevelCloneTimers(this.currentLevelId, this.clones);
-        cgSDK.gameplayStop();
-        this.scene.restart({
-            levelData: targetLevel,
-            spawnAtLevelEntrance: true
-        });
+        this.player.setVisible(true);
+        this.player.resetState(entrancePos.x, entrancePos.y);
+        this.player.facing = 1;
+        this.player.turnAngle = 1;
+
+        this._activeCameraWidth = null;
+        this._activeCameraHeight = null;
+        this.setupCamera(targetLevel);
+        this.cameras.main.centerOn(this.player.x, this.player.y);
+        this.refreshAllUI();
+        cgSDK.gameplayStart();
     }
 
     unlockAllLevels() {

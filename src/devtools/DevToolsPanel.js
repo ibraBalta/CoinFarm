@@ -2,6 +2,8 @@ export class DevToolsPanel {
     constructor(scene, levelEditor) {
         this.scene = scene;
         this.levelEditor = levelEditor;
+        this.isDropdownOpen = false;
+        this.optionButtons = [];
         this.createPanel();
     }
 
@@ -26,12 +28,13 @@ export class DevToolsPanel {
             webkitUserSelect: 'none'
         });
 
-        ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mouseup', 'click', 'wheel', 'keydown', 'keyup', 'keypress'].forEach((evt) => {
+        ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mouseup', 'click', 'wheel'].forEach((evt) => {
             this.container.addEventListener(evt, (e) => e.stopPropagation());
         });
 
         const makeBtn = (label, bg, color, borderColor) => {
             const btn = document.createElement('button');
+            btn.type = 'button';
             btn.textContent = label;
             btn.tabIndex = -1;
             Object.assign(btn.style, {
@@ -44,59 +47,94 @@ export class DevToolsPanel {
                 borderRadius: '7px',
                 cursor: 'pointer'
             });
+            btn.addEventListener('mousedown', (e) => e.preventDefault());
             return btn;
         };
 
-        this.levelSelect = document.createElement('select');
-        this.levelSelect.tabIndex = -1;
-        Object.assign(this.levelSelect.style, {
-            padding: '5px 8px',
-            fontSize: '11px',
-            fontWeight: '800',
-            color: '#e2e8f0',
-            backgroundColor: '#1e293b',
-            border: '1px solid rgba(56, 189, 248, 0.55)',
-            borderRadius: '7px',
-            cursor: 'pointer',
-            outline: 'none'
-        });
-
-        const levels = this.scene.getAvailableLevels
+        this.levels = this.scene.getAvailableLevels
             ? this.scene.getAvailableLevels()
             : Object.keys(this.scene.levelsById || {})
                 .map((id) => Number(id))
                 .sort((a, b) => a - b)
                 .map((id) => ({ id, label: `Level ${id}` }));
 
-        levels.forEach(({ id, label }) => {
-            const opt = document.createElement('option');
-            opt.value = String(id);
-            opt.textContent = label;
-            this.levelSelect.appendChild(opt);
+        // Conteneur du menu déroulant custom
+        this.dropdownWrapper = document.createElement('div');
+        Object.assign(this.dropdownWrapper.style, {
+            position: 'relative',
+            display: 'inline-block'
         });
 
-        if (this.scene.currentLevelId) {
-            this.levelSelect.value = String(this.scene.currentLevelId);
-        }
+        this.dropdownTrigger = makeBtn('⚡ Level 1 ▲', '#0c4a6e', '#7dd3fc', '#0ea5e9');
+        this.dropdownTrigger.style.minWidth = '112px';
+        this.dropdownTrigger.style.textAlign = 'left';
 
-        const triggerTeleport = () => {
-            const targetId = Number(this.levelSelect.value);
-            if (this.scene.teleportToLevel && Number.isFinite(targetId)) {
-                this.scene.teleportToLevel(targetId);
-            }
+        this.dropdownMenu = document.createElement('div');
+        Object.assign(this.dropdownMenu.style, {
+            position: 'absolute',
+            bottom: 'calc(100% + 6px)',
+            left: '0',
+            minWidth: '100%',
+            display: 'none',
+            flexDirection: 'column',
+            gap: '3px',
+            padding: '4px',
+            backgroundColor: 'rgba(15, 23, 42, 0.98)',
+            border: '1px solid rgba(56, 189, 248, 0.65)',
+            borderRadius: '8px',
+            boxShadow: '0 8px 20px rgba(0, 0, 0, 0.55)',
+            maxHeight: '220px',
+            overflowY: 'auto'
+        });
+
+        this.levels.forEach(({ id, label }) => {
+            const optBtn = makeBtn(label, 'transparent', '#e2e8f0', 'transparent');
+            optBtn.dataset.levelId = String(id);
+            Object.assign(optBtn.style, {
+                width: '100%',
+                textAlign: 'left',
+                whiteSpace: 'nowrap',
+                padding: '5px 8px'
+            });
+
+            optBtn.addEventListener('mouseenter', () => {
+                if (String(this.scene.currentLevelId) !== String(id)) {
+                    optBtn.style.backgroundColor = 'rgba(56, 189, 248, 0.18)';
+                }
+            });
+            optBtn.addEventListener('mouseleave', () => {
+                this.syncActiveLevel();
+            });
+
+            optBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.setDropdownOpen(false);
+                if (this.scene.teleportToLevel) {
+                    this.scene.teleportToLevel(id);
+                }
+                this.syncActiveLevel();
+                this.releaseFocus();
+            });
+
+            this.optionButtons.push(optBtn);
+            this.dropdownMenu.appendChild(optBtn);
+        });
+
+        this.dropdownTrigger.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.setDropdownOpen(!this.isDropdownOpen);
             this.releaseFocus();
+        });
+
+        this.onDocumentPointerDown = (e) => {
+            if (this.isDropdownOpen && !this.dropdownWrapper.contains(e.target)) {
+                this.setDropdownOpen(false);
+            }
         };
+        document.addEventListener('pointerdown', this.onDocumentPointerDown);
 
-        this.levelSelect.addEventListener('change', (e) => {
-            e.stopPropagation();
-            triggerTeleport();
-        });
-
-        this.tpBtn = makeBtn('⚡ TP', '#0c4a6e', '#7dd3fc', '#0ea5e9');
-        this.tpBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            triggerTeleport();
-        });
+        this.dropdownWrapper.appendChild(this.dropdownMenu);
+        this.dropdownWrapper.appendChild(this.dropdownTrigger);
 
         this.unlockBtn = makeBtn('🔓 Unlock All Levels', '#312e81', '#c7d2fe', '#6366f1');
         this.unlockBtn.addEventListener('click', (e) => {
@@ -129,19 +167,45 @@ export class DevToolsPanel {
 
         this.editorBtn.addEventListener('click', (e) => {
             e.stopPropagation();
+            this.setDropdownOpen(false);
             if (this.levelEditor) {
                 this.setVisible(false);
                 this.levelEditor.openEditorOnBlankMap();
             }
         });
 
-        this.container.appendChild(this.levelSelect);
-        this.container.appendChild(this.tpBtn);
+        this.container.appendChild(this.dropdownWrapper);
         this.container.appendChild(this.unlockBtn);
         this.container.appendChild(this.resetBtn);
         this.container.appendChild(this.goldBtn);
         this.container.appendChild(this.editorBtn);
         document.body.appendChild(this.container);
+
+        this.syncActiveLevel();
+    }
+
+    setDropdownOpen(open) {
+        this.isDropdownOpen = Boolean(open);
+        if (this.dropdownMenu) {
+            this.dropdownMenu.style.display = this.isDropdownOpen ? 'flex' : 'none';
+        }
+        this.syncActiveLevel();
+    }
+
+    syncActiveLevel() {
+        const currentId = String(this.scene.currentLevelId || 1);
+        const currentObj = this.levels.find((l) => String(l.id) === currentId);
+        const label = currentObj ? currentObj.label : `Level ${currentId}`;
+
+        if (this.dropdownTrigger) {
+            this.dropdownTrigger.textContent = `⚡ ${label} ${this.isDropdownOpen ? '▼' : '▲'}`;
+        }
+
+        this.optionButtons.forEach((btn) => {
+            const isCurrent = btn.dataset.levelId === currentId;
+            btn.style.backgroundColor = isCurrent ? '#0284c7' : 'transparent';
+            btn.style.color = isCurrent ? '#fef08a' : '#e2e8f0';
+        });
     }
 
     releaseFocus() {
@@ -155,11 +219,17 @@ export class DevToolsPanel {
 
     setVisible(visible) {
         if (this.container) {
+            if (!visible) this.setDropdownOpen(false);
             this.container.style.display = visible ? 'flex' : 'none';
+            if (visible) this.syncActiveLevel();
         }
     }
 
     destroy() {
+        if (this.onDocumentPointerDown) {
+            document.removeEventListener('pointerdown', this.onDocumentPointerDown);
+            this.onDocumentPointerDown = null;
+        }
         if (this.container?.parentNode) {
             this.container.parentNode.removeChild(this.container);
         }
