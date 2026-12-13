@@ -1,0 +1,1107 @@
+import Phaser from 'phaser';
+import { PLAYER_CONFIG } from '../config/playerConfig.js';
+import { soundFX } from '../audio/SoundFX.js';
+
+const MAX_SUBSTEP_SEC = 1 / 120;
+const T_CANDIDATES = new Float64Array(16);
+
+export class CoinPlayer extends Phaser.GameObjects.Container {
+    constructor(scene, x, y, customConfig = {}) {
+        super(scene, x, y);
+        scene.add.existing(this);
+        scene.physics.add.existing(this);
+
+        this.config = {
+            ...PLAYER_CONFIG,
+            ...customConfig,
+            abilities: { ...PLAYER_CONFIG.abilities, ...(customConfig.abilities || {}) }
+        };
+
+        const { width, height, offsetX, offsetY } = this.config.hitbox;
+        this.capsuleRadius = width * 0.5;
+        this.capsuleHeight = height;
+
+        // Corps Arcade synchronisé (zones/triggers uniquement, solveur OBB dédié)
+        this.body.setSize(width, height);
+        this.body.setOffset(offsetX, offsetY);
+        this.body.setAllowGravity(false);
+        this.body.moves = false;
+
+        // Vélocité physique indépendante du taux de rafraîchissement
+        this.vx = 0;
+        this.vy = 0;
+
+        this.facing = 1;
+        this.turnAngle = 1;
+        this.coyoteTimer = 0;
+        this.jumpBufferTimer = 0;
+        this.wallCoyoteTimer = 0;
+        this.lastWallNormalX = 0;
+        this.lastWallSurface = 'block';
+        this.trampolineCooldownMs = 0;
+        this.wasGrounded = false;
+        this.lastAirVelocityY = 0;
+
+        // État des contacts sur les 4 faces (Haut, Bas, Gauche, Droite)
+        this.isGrounded = false;
+        this.isSteepSliding = false;
+        this.surfaceType = 'block';
+        this.surfaceFriction = 0.5;
+        this.surfaceSlopeDeg = 0;
+        this.surfaceDownhillDir = 0;
+        this.groundNormal = { x: 0, y: -1 };
+        this.currentPlatform = null;
+
+        this.onWall = false;
+        this.wallNormalX = 0;
+        this.wallSurfaceType = 'block';
+
+        this.onCeiling = false;
+        this.ceilingSurfaceType = 'block';
+
+        // État visuel
+        this.walkCycle = 0;
+        this.idleCycle = 0;
+        this.scaleXVisual = 1;
+        this.scaleYVisual = 1;
+        this.coinTilt = 0;
+        this.shimmerPhase = 0;
+
+        this.groundShadow = scene.add.graphics();
+        this.groundShadow.setDepth(4);
+
+        this.setDepth(10);
+        this.visualRoot = scene.add.container(0, 0);
+        this.add(this.visualRoot);
+
+        this.backLegGraphics = scene.add.graphics();
+        this.coinGraphics = scene.add.graphics();
+        this.frontLegGraphics = scene.add.graphics();
+
+        this.visualRoot.add([this.backLegGraphics, this.coinGraphics, this.frontLegGraphics]);
+
+        this.dustEmitter = scene.add.particles(0, 0, 'particle_soft', {
+            speedX: { min: -55, max: 55 },
+            speedY: { min: -45, max: -10 },
+            scale: { start: 0.7, end: 0 },
+            alpha: { start: 0.55, end: 0 },
+            tint: [0xfef3c7, 0xfdba74],
+            lifespan: 300,
+            emitting: false
+        });
+        this.dustEmitter.setDepth(9);
+
+        this.drawCoinBody(0);
+        this.drawCartoonLegs(0, 0, 0, false, 0);
+    }
+
+    unlockAbility(abilityName, value = true) {
+        if (abilityName in this.config.abilities) {
+            this.config.abilities[abilityName] = value;
+        }
+    }
+
+    syncArcadeBody() {
+        if (!this.body) return;
+        this.body.velocity.set(this.vx, this.vy);
+        this.body.updateFromGameObject();
+    }
+
+    getMaxSlopeForSurface(type) {
+        if (type === 'chocolate') return this.config.maxChocolateSlopeDeg;
+        if (type === 'ice') return this.config.maxIceSlopeDeg;
+        return this.config.maxWalkableSlopeDeg;
+    }
+
+    // Rebond vectoriel exact selon la normale de contact du trampoline
+    bounce(force = -1050, nx = 0, ny = -1, platformData = null) {
+        const absForce = Math.abs(force);
+
+        const tx = -ny;
+        const ty = nx;
+
+        const vNormalIn = this.vx * nx + this.vy * ny;
+        const vTangentIn = this.vx * tx + this.vy * ty;
+
+        const impactBoost = vNormalIn < 0 ? Math.min(360, Math.abs(vNormalIn) * 0.28) : 0;
+        const outNormalSpeed = absForce + impactBoost;
+        const outTangentSpeed = vTangentIn * 0.92;
+
+        this.vx = nx * outNormalSpeed + tx * outTangentSpeed;
+        this.vy = ny * outNormalSpeed + ty * outTangentSpeed;
+
+        this.x += nx * 3;
+        this.y += ny * 3;
+
+        this.isGrounded = false;
+        this.isSteepSliding = false;
+        this.onWall = false;
+        this.onCeiling = false;
+        this.wasGrounded = false;
+        this.coyoteTimer = 0;
+        this.jumpBufferTimer = 0;
+        this.wallCoyoteTimer = 0;
+        this.trampolineCooldownMs = 95;
+        this.currentPlatform = null;
+
+        if (Math.abs(nx) > 0.25) {
+            this.facing = Math.sign(nx);
+        }
+
+        this.syncArcadeBody();
+        this.triggerSquash(0.62, 1.44);
+        this.emitSurfaceDust(11, [0xa855f7, 0xd8b4fe, 0x7c3aed]);
+        soundFX.playBounce();
+
+        if (platformData && platformData._onBounce) {
+            platformData._onBounce();
+        }
+    }
+
+    resetState(x, y) {
+        this.setPosition(x, y);
+        this.vx = 0;
+        this.vy = 0;
+        this.isGrounded = false;
+        this.isSteepSliding = false;
+        this.wasGrounded = false;
+        this.coyoteTimer = 0;
+        this.jumpBufferTimer = 0;
+        this.wallCoyoteTimer = 0;
+        this.trampolineCooldownMs = 0;
+        this.scaleXVisual = 1;
+        this.scaleYVisual = 1;
+        this.coinTilt = 0;
+        this.surfaceType = 'block';
+        this.surfaceFriction = 0.5;
+        this.surfaceSlopeDeg = 0;
+        this.surfaceDownhillDir = 0;
+        this.groundNormal = { x: 0, y: -1 };
+        this.currentPlatform = null;
+        this.onWall = false;
+        this.wallNormalX = 0;
+        this.onCeiling = false;
+        this.syncArcadeBody();
+    }
+
+    /**
+     * Test géométrique exact sans allocation mémoire : Capsule (joueur) vs OBB (plateforme pivotée)
+     * extraSkin permet de sonder les contacts proches de manière strictement symétrique.
+     */
+    intersectCapsuleOBB(px, py, p, extraSkin = 0) {
+        const r = this.capsuleRadius;
+        const effectiveR = r + extraSkin;
+        const h = this.capsuleHeight;
+
+        const cx = p.x + p.width * 0.5;
+        const cy = p.y + p.height * 0.5;
+        const hw = p.width * 0.5;
+        const hh = p.height * 0.5;
+
+        const rad = Phaser.Math.DegToRad(p.angle || 0);
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+
+        // A = centre sphère pieds (t = 0), B = centre sphère tête (t = 1)
+        const axW = px - cx;
+        const ayW = py - r - cy;
+        const bxW = px - cx;
+        const byW = py - h + r - cy;
+
+        const axL = axW * cos + ayW * sin;
+        const ayL = -axW * sin + ayW * cos;
+        const bxL = bxW * cos + byW * sin;
+        const byL = -bxW * sin + byW * cos;
+
+        const dxL = bxL - axL;
+        const dyL = byL - ayL;
+
+        let count = 0;
+        T_CANDIDATES[count++] = 0;
+        T_CANDIDATES[count++] = 0.5;
+        T_CANDIDATES[count++] = 1;
+
+        if (Math.abs(dxL) > 1e-6) {
+            const t1 = (-hw - axL) / dxL;
+            const t2 = (hw - axL) / dxL;
+            if (t1 > 0 && t1 < 1) {
+                T_CANDIDATES[count++] = t1;
+                T_CANDIDATES[count++] = t1 * 0.5;
+                T_CANDIDATES[count++] = (t1 + 1) * 0.5;
+            }
+            if (t2 > 0 && t2 < 1) {
+                T_CANDIDATES[count++] = t2;
+                T_CANDIDATES[count++] = t2 * 0.5;
+                T_CANDIDATES[count++] = (t2 + 1) * 0.5;
+            }
+        }
+
+        if (Math.abs(dyL) > 1e-6) {
+            const t3 = (-hh - ayL) / dyL;
+            const t4 = (hh - ayL) / dyL;
+            if (t3 > 0 && t3 < 1) {
+                T_CANDIDATES[count++] = t3;
+                T_CANDIDATES[count++] = t3 * 0.5;
+                T_CANDIDATES[count++] = (t3 + 1) * 0.5;
+            }
+            if (t4 > 0 && t4 < 1) {
+                T_CANDIDATES[count++] = t4;
+                T_CANDIDATES[count++] = t4 * 0.5;
+                T_CANDIDATES[count++] = (t4 + 1) * 0.5;
+            }
+        }
+
+        let bestDistSq = Infinity;
+        let bestQx = 0;
+        let bestQy = 0;
+        let bestPx = axL;
+        let bestPy = ayL;
+        let insideT = -1;
+
+        for (let i = 0; i < count; i++) {
+            const t = T_CANDIDATES[i];
+            const sx = axL + dxL * t;
+            const sy = ayL + dyL * t;
+
+            if (Math.abs(sx) <= hw && Math.abs(sy) <= hh) {
+                insideT = t;
+                bestPx = sx;
+                bestPy = sy;
+                bestDistSq = 0;
+                break;
+            }
+
+            const qx = sx < -hw ? -hw : (sx > hw ? hw : sx);
+            const qy = sy < -hh ? -hh : (sy > hh ? hh : sy);
+            const ddx = sx - qx;
+            const ddy = sy - qy;
+            const dSq = ddx * ddx + ddy * ddy;
+
+            if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                bestQx = qx;
+                bestQy = qy;
+                bestPx = sx;
+                bestPy = sy;
+            }
+        }
+
+        let nlx = 0;
+        let nly = -1;
+        let penetration = 0;
+
+        if (insideT >= 0) {
+            const penX = hw - Math.abs(bestPx);
+            const penY = hh - Math.abs(bestPy);
+            if (penX < penY) {
+                nlx = bestPx >= 0 ? 1 : -1;
+                nly = 0;
+                penetration = penX + effectiveR;
+            } else {
+                nlx = 0;
+                nly = bestPy >= 0 ? 1 : -1;
+                penetration = penY + effectiveR;
+            }
+            bestQx = bestPx;
+            bestQy = bestPy;
+        } else {
+            const dist = Math.sqrt(bestDistSq);
+            if (dist >= effectiveR) return null;
+
+            penetration = effectiveR - dist;
+            if (dist > 1e-6) {
+                nlx = (bestPx - bestQx) / dist;
+                nly = (bestPy - bestQy) / dist;
+            } else {
+                nlx = 0;
+                nly = -1;
+            }
+        }
+
+        const nx = nlx * cos - nly * sin;
+        const ny = nlx * sin + nly * cos;
+        const contactWorldY = cy + bestQx * sin + bestQy * cos;
+
+        return { nx, ny, penetration, contactWorldY };
+    }
+
+    update(dtMs, input, platforms = [], worldWidth = 1280, onSpikeHit = null) {
+        const totalDt = dtMs / 1000;
+        this.trampolineCooldownMs = Math.max(0, this.trampolineCooldownMs - dtMs);
+
+        if (input.jumpJustPressed) {
+            this.jumpBufferTimer = this.config.jumpBufferMs;
+        } else {
+            this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dtMs);
+        }
+
+        const moveDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+        if (moveDir !== 0) {
+            this.facing = moveDir;
+        }
+
+        // Sous-échantillonnage fixe (60Hz / 144Hz / 165Hz identiques)
+        const steps = Math.max(1, Math.ceil(totalDt / MAX_SUBSTEP_SEC));
+        const subDt = totalDt / steps;
+        const subDtMs = dtMs / steps;
+
+        let referenceSpeed = this.config.moveSpeed;
+
+        for (let step = 0; step < steps; step++) {
+            referenceSpeed = this.stepPhysics(subDt, subDtMs, moveDir, input, platforms, worldWidth, onSpikeHit);
+        }
+
+        this.syncArcadeBody();
+        this.animate(totalDt, this.isGrounded, referenceSpeed);
+        this.updateGroundShadow(platforms);
+    }
+
+    stepPhysics(dt, dtMs, moveDir, input, platforms, worldWidth, onSpikeHit) {
+        const prevGrounded = this.isGrounded;
+        const prevSteepSliding = this.isSteepSliding;
+        let referenceSpeed = this.config.moveSpeed;
+        let jumpStrength = this.config.jumpForce;
+
+        // 1. Forces horizontales (Face supérieure : Sol / Pente)
+        if (this.isGrounded) {
+            const slopeRad = Phaser.Math.DegToRad(this.surfaceSlopeDeg);
+            const slopeSin = Math.sin(slopeRad);
+            const downhill = this.surfaceDownhillDir;
+
+            if (this.surfaceType === 'chocolate') {
+                // CHOCOLAT (friction = 1.0) : adhérence totale, arrêt instantané, zéro glissade
+                referenceSpeed = this.config.moveSpeed * 0.65;
+                jumpStrength = this.config.jumpForce * 0.86;
+
+                if (moveDir !== 0) {
+                    const targetVx = moveDir * referenceSpeed;
+                    this.vx = Phaser.Math.Linear(this.vx, targetVx, 1 - Math.exp(-52 * dt));
+                    if (Math.random() < 0.08) {
+                        this.emitSurfaceDust(1, [0x4e1c0d, 0x8c3b1e]);
+                    }
+                } else {
+                    this.vx *= Math.exp(-75 * dt);
+                    if (Math.abs(this.vx) < 6) this.vx = 0;
+                }
+            } else if (this.surfaceType === 'ice') {
+                // GLACE (friction = 0.0) : glissade fluide, accélération en pente, inertie conservée
+                referenceSpeed = this.config.iceMaxRunSpeed;
+
+                if (this.surfaceSlopeDeg > 0.5) {
+                    this.vx += downhill * (this.config.gravityY * 0.68) * slopeSin * dt;
+                    this.vx = Phaser.Math.Clamp(this.vx, -this.config.iceMaxSlideSpeed, this.config.iceMaxSlideSpeed);
+                }
+
+                if (moveDir !== 0) {
+                    const goingUphill = downhill !== 0 && moveDir === -downhill;
+                    const braking = Math.sign(this.vx) !== 0 && Math.sign(this.vx) !== moveDir;
+                    const iceTraction = braking ? 920 : (goingUphill ? 760 : 720);
+                    const capSpeed = goingUphill ? this.config.moveSpeed * 0.94 : referenceSpeed;
+
+                    if (Math.sign(this.vx) === moveDir && Math.abs(this.vx) > capSpeed) {
+                        this.vx *= Math.exp(-0.14 * dt);
+                    } else {
+                        this.vx += moveDir * iceTraction * dt;
+                        if (Math.sign(this.vx) === moveDir && Math.abs(this.vx) > capSpeed) {
+                            this.vx = moveDir * capSpeed;
+                        }
+                    }
+
+                    if (Math.random() < 0.08) {
+                        this.emitSurfaceDust(1, [0xbae6fd, 0xffffff]);
+                    }
+                } else {
+                    const iceDragRate = this.surfaceSlopeDeg > 0.5 ? 0.05 : 0.16;
+                    this.vx *= Math.exp(-iceDragRate * dt);
+                    if (Math.abs(this.vx) < 2) this.vx = 0;
+                }
+            } else {
+                // BLOC DE BASE (friction = 0.5) : contrôle réactif
+                referenceSpeed = this.config.moveSpeed;
+
+                if (moveDir !== 0) {
+                    const turning = Math.sign(this.vx) !== 0 && Math.sign(this.vx) !== moveDir;
+                    const accel = this.config.groundAcceleration * (turning ? 1.8 : 1);
+
+                    if (Math.sign(this.vx) === moveDir && Math.abs(this.vx) > referenceSpeed) {
+                        this.vx *= Math.exp(-3.2 * dt);
+                    } else {
+                        this.vx += moveDir * accel * dt;
+                        if (Math.sign(this.vx) === moveDir && Math.abs(this.vx) > referenceSpeed) {
+                            this.vx = moveDir * referenceSpeed;
+                        }
+                    }
+                } else {
+                    this.vx *= Math.exp(-16 * dt);
+                    if (Math.abs(this.vx) < 4) this.vx = 0;
+                }
+            }
+        } else if (this.isSteepSliding) {
+            // PENTE RAIDE : glissade gravitaire le long de la pente
+            const slopeRad = Phaser.Math.DegToRad(this.surfaceSlopeDeg);
+            const downhill = this.surfaceDownhillDir;
+            const slideAccel = this.config.gravityY * Math.sin(slopeRad) * (this.surfaceType === 'ice' ? 1.05 : 0.85);
+
+            this.vx += downhill * slideAccel * dt;
+            if (moveDir !== 0) {
+                this.vx += moveDir * (this.surfaceType === 'ice' ? 420 : 780) * dt;
+            }
+            const maxSlideVx = this.surfaceType === 'ice' ? this.config.iceMaxSlideSpeed : 640;
+            this.vx = Phaser.Math.Clamp(this.vx, -maxSlideVx, maxSlideVx);
+        } else {
+            // EN L'AIR (avec friction tangente si frottement contre le plafond / face inférieure)
+            if (moveDir !== 0) {
+                const turning = Math.sign(this.vx) !== 0 && Math.sign(this.vx) !== moveDir;
+                const airAccel = this.config.airAcceleration * (turning ? 1.4 : 1);
+                const maxAirControl = this.onCeiling && this.ceilingSurfaceType === 'chocolate'
+                    ? this.config.moveSpeed * 0.65
+                    : this.config.moveSpeed;
+
+                if (Math.sign(this.vx) === moveDir && Math.abs(this.vx) > maxAirControl) {
+                    this.vx *= Math.exp(-0.12 * dt);
+                } else {
+                    this.vx += moveDir * airAccel * dt;
+                    if (Math.sign(this.vx) === moveDir && Math.abs(this.vx) > maxAirControl) {
+                        this.vx = moveDir * maxAirControl;
+                    }
+                }
+            } else {
+                const ceilingDrag = this.onCeiling
+                    ? (this.ceilingSurfaceType === 'chocolate' ? 36 : (this.ceilingSurfaceType === 'ice' ? 0.16 : 12))
+                    : 0.28;
+                this.vx *= Math.exp(-ceilingDrag * dt);
+                if (Math.abs(this.vx) < 2) this.vx = 0;
+            }
+        }
+
+        // 2. Gravité & Friction murale strictement symétrique (Faces Gauche & Droite)
+        this.applyWallFrictionAndGravity(dt, moveDir);
+
+        // 3. Intégration de position avec maintien continu sur le sol/pente
+        const onSurface = (prevGrounded || prevSteepSliding) && this.vy >= 0;
+        if (onSurface && this.surfaceSlopeDeg > 0.5) {
+            const tx = -this.groundNormal.y;
+            const ty = this.groundNormal.x;
+            const slopeRatio = ty / Math.max(0.25, tx);
+            this.x += this.vx * dt;
+            this.y += this.vx * slopeRatio * dt + 1.25;
+        } else if (onSurface) {
+            this.x += this.vx * dt;
+            this.y += 1.25;
+        } else {
+            this.x += this.vx * dt;
+            this.y += this.vy * dt;
+        }
+
+        // Limites latérales du monde
+        const minX = this.capsuleRadius;
+        const maxX = worldWidth - this.capsuleRadius;
+        if (this.x < minX) {
+            this.x = minX;
+            if (this.vx < 0) this.vx = 0;
+        } else if (this.x > maxX) {
+            this.x = maxX;
+            if (this.vx > 0) this.vx = 0;
+        }
+
+        // 4. Résolution des collisions exactes (Capsule vs OBB)
+        this.resolveCollisions(platforms, onSpikeHit);
+
+        // 5. Détection symétrique des contacts périphériques sur les 4 faces
+        this.detectSurfaceContacts(platforms, moveDir);
+
+        // Réapplication immédiate de la friction murale dès l'impact sur un mur
+        if (!this.isGrounded && this.onWall && this.vy > 0) {
+            const pushingWall = moveDir !== 0 && Math.sign(moveDir) === -Math.sign(this.wallNormalX);
+            if (this.wallSurfaceType === 'chocolate' && pushingWall) {
+                this.vy = 0;
+            } else if (this.wallSurfaceType === 'block' && pushingWall && this.vy > this.config.wallSlideSpeedBlockPush) {
+                this.vy = Phaser.Math.Linear(this.vy, this.config.wallSlideSpeedBlockPush, 1 - Math.exp(-28 * dt));
+            }
+        }
+
+        // 6. Adhérence douce en crête de pente
+        if (!this.isGrounded && !this.isSteepSliding && prevGrounded && this.vy >= 0 && Math.abs(this.vx) < 520) {
+            this.trySlopeAdhesion(platforms);
+        }
+
+        // 7. Timers Coyote / Wall-Coyote & Sauts
+        if (this.isGrounded) {
+            this.coyoteTimer = this.config.coyoteTimeMs;
+            this.wallCoyoteTimer = 0;
+        } else {
+            this.coyoteTimer = Math.max(0, this.coyoteTimer - dtMs);
+        }
+
+        if (!this.isGrounded && this.onWall && this.wallSurfaceType !== 'ice') {
+            this.wallCoyoteTimer = this.config.wallCoyoteTimeMs;
+            this.lastWallNormalX = this.wallNormalX;
+            this.lastWallSurface = this.wallSurfaceType;
+        } else {
+            this.wallCoyoteTimer = Math.max(0, this.wallCoyoteTimer - dtMs);
+        }
+
+        // Atterrissage
+        if (this.isGrounded && !this.wasGrounded) {
+            if (this.surfaceType === 'chocolate') {
+                this.vx *= 0.25;
+            }
+            const impact = Phaser.Math.Clamp(this.lastAirVelocityY / this.config.maxFallSpeed, 0.25, 1);
+            this.triggerSquash(1 + 0.3 * impact, 1 - 0.24 * impact);
+            this.emitDust(Math.round(5 + impact * 5));
+            soundFX.playLand(impact);
+        }
+
+        if (!this.isGrounded) {
+            this.lastAirVelocityY = Math.max(0, this.vy);
+        }
+
+        // Exécution du saut (Sol / Coyote OU Wall-Jump Transformice)
+        if (this.jumpBufferTimer > 0) {
+            if (this.coyoteTimer > 0) {
+                this.executeJump(jumpStrength);
+                this.coyoteTimer = 0;
+                this.jumpBufferTimer = 0;
+                this.isGrounded = false;
+                this.isSteepSliding = false;
+                this.currentPlatform = null;
+            } else if (this.config.abilities.wallJump && this.wallCoyoteTimer > 0) {
+                this.executeWallJump(this.lastWallNormalX, this.lastWallSurface);
+                this.wallCoyoteTimer = 0;
+                this.jumpBufferTimer = 0;
+            }
+        }
+
+        // Saut variable (relâchement rapide)
+        if (input.jumpJustReleased && this.vy < -120) {
+            this.vy *= this.config.jumpCutMultiplier;
+        }
+
+        this.wasGrounded = this.isGrounded;
+        return referenceSpeed;
+    }
+
+    /**
+     * Applique exactement la même friction murale à gauche (wallNormalX = +1)
+     * et à droite (wallNormalX = -1) selon le matériau.
+     */
+    applyWallFrictionAndGravity(dt, moveDir) {
+        const pushingWall = !this.isGrounded && this.onWall && moveDir !== 0 && Math.sign(moveDir) === -Math.sign(this.wallNormalX);
+        const pullingAway = !this.isGrounded && this.onWall && moveDir !== 0 && Math.sign(moveDir) === Math.sign(this.wallNormalX);
+
+        if (!this.isGrounded && this.onWall && this.wallSurfaceType === 'chocolate') {
+            if (pushingWall) {
+                // Friction 1.0 : grip total des deux côtés quand on court contre le chocolat
+                if (this.vy >= 0) {
+                    this.vy = 0;
+                } else {
+                    this.vy = Math.min(0, this.vy + this.config.gravityY * dt);
+                    this.vy *= Math.exp(-10 * dt);
+                }
+                return;
+            }
+
+            if (!pullingAway) {
+                // Friction 1.0 au repos contre le mur en chocolat (gauche ou droite identique)
+                this.vy = Math.min(this.config.maxFallSpeed, this.vy + this.config.gravityY * dt);
+                if (this.vy > this.config.wallSlideSpeedChocolate) {
+                    this.vy = Phaser.Math.Linear(this.vy, this.config.wallSlideSpeedChocolate, 1 - Math.exp(-65 * dt));
+                }
+                return;
+            }
+        }
+
+        // Gravité standard
+        this.vy = Math.min(this.config.maxFallSpeed, this.vy + this.config.gravityY * dt);
+
+        // Friction 0.5 sur les murs de bloc (identique gauche et droite, avec ou sans touche)
+        if (!this.isGrounded && this.onWall && !pullingAway && this.wallSurfaceType === 'block' && this.vy > 0) {
+            const targetSlide = pushingWall
+                ? this.config.wallSlideSpeedBlockPush
+                : this.config.wallSlideSpeedBlockIdle;
+            if (this.vy > targetSlide) {
+                const gripRate = pushingWall ? 28 : 14;
+                this.vy = Phaser.Math.Linear(this.vy, targetSlide, 1 - Math.exp(-gripRate * dt));
+            }
+        }
+    }
+
+    resolveCollisions(platforms, onSpikeHit) {
+        this.isGrounded = false;
+        this.isSteepSliding = false;
+
+        let bestGroundDot = 0;
+
+        for (let pass = 0; pass < 2; pass++) {
+            for (let i = 0; i < platforms.length; i++) {
+                const p = platforms[i];
+                if (!p) continue;
+
+                if (p.type === 'spikes') {
+                    if (pass === 0 && onSpikeHit) {
+                        const hit = this.intersectCapsuleOBB(this.x, this.y, p, 0);
+                        if (hit && hit.penetration > 4.5) {
+                            onSpikeHit();
+                            return;
+                        }
+                    }
+                    continue;
+                }
+
+                const hit = this.intersectCapsuleOBB(this.x, this.y, p, 0);
+                if (!hit || hit.penetration <= 0) continue;
+
+                const { nx, ny, penetration } = hit;
+
+                if (p.type === 'trampoline') {
+                    this.x += nx * penetration;
+                    this.y += ny * penetration;
+                    if (this.trampolineCooldownMs <= 0) {
+                        this.bounce(p.bounceForce || -1050, nx, ny, p);
+                    }
+                    return;
+                }
+
+                // Pardon de coin plafond (Corner Forgiveness)
+                if (ny > 0.7 && this.vy < 0 && penetration <= this.config.cornerForgivenessPx) {
+                    const cx = p.x + p.width * 0.5;
+                    const nudgeDir = this.x < cx ? -1 : 1;
+                    const edgeDist = p.width * 0.5 + this.capsuleRadius - Math.abs(this.x - cx);
+                    if (edgeDist > 0 && edgeDist <= this.config.cornerForgivenessPx) {
+                        this.x += nudgeDir * (edgeDist + 1);
+                        continue;
+                    }
+                }
+
+                // Extraction hors de la surface
+                this.x += nx * penetration;
+                this.y += ny * penetration;
+
+                const slopeDeg = Phaser.Math.RadToDeg(Math.acos(Phaser.Math.Clamp(-ny, -1, 1)));
+                const maxSlope = this.getMaxSlopeForSurface(p.type || 'block');
+
+                if (ny < -0.22 && slopeDeg <= maxSlope) {
+                    if (this.vy > 0) this.vy = 0;
+                    if (-ny >= bestGroundDot) {
+                        bestGroundDot = -ny;
+                        this.isGrounded = true;
+                        this.isSteepSliding = false;
+                        this.surfaceType = p.type || 'block';
+                        this.surfaceFriction = this.config.surfaceFrictions[this.surfaceType] ?? 0.5;
+                        this.surfaceSlopeDeg = slopeDeg;
+                        this.surfaceDownhillDir = Math.abs(nx) < 0.02 ? 0 : Math.sign(nx);
+                        this.groundNormal.x = nx;
+                        this.groundNormal.y = ny;
+                        this.currentPlatform = p;
+                    }
+                } else if (ny < -0.18 && slopeDeg < 74) {
+                    const vn = this.vx * nx + this.vy * ny;
+                    if (vn < 0) {
+                        this.vx -= vn * nx;
+                        this.vy -= vn * ny;
+                    }
+                    if (!this.isGrounded) {
+                        this.isSteepSliding = true;
+                        this.surfaceType = p.type || 'block';
+                        this.surfaceSlopeDeg = slopeDeg;
+                        this.surfaceDownhillDir = Math.sign(nx);
+                        this.groundNormal.x = nx;
+                        this.groundNormal.y = ny;
+                        this.currentPlatform = p;
+                    }
+                } else {
+                    const vn = this.vx * nx + this.vy * ny;
+                    if (vn < 0) {
+                        this.vx -= vn * nx;
+                        this.vy -= vn * ny;
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Sonde périphérique uniforme : garantit une détection strictement symétrique
+     * sur les 4 faces (gauche, droite, plafond, sol) et sur tous les angles de blocs.
+     */
+    detectSurfaceContacts(platforms, moveDir) {
+        this.onWall = false;
+        this.wallNormalX = 0;
+        this.wallSurfaceType = 'block';
+        this.onCeiling = false;
+        this.ceilingSurfaceType = 'block';
+
+        const skin = this.config.contactSkinPx;
+        let bestWallScore = -Infinity;
+
+        for (let i = 0; i < platforms.length; i++) {
+            const p = platforms[i];
+            if (!p || p.type === 'spikes' || p.type === 'trampoline') continue;
+
+            const hit = this.intersectCapsuleOBB(this.x, this.y, p, skin);
+            if (!hit || hit.penetration <= 0) continue;
+
+            const { nx, ny, contactWorldY } = hit;
+            const type = p.type || 'block';
+            const slopeDeg = Phaser.Math.RadToDeg(Math.acos(Phaser.Math.Clamp(-ny, -1, 1)));
+            const maxSlope = this.getMaxSlopeForSurface(type);
+
+            // Ignorer les faces déjà traitées comme sol praticable
+            if (ny < -0.22 && slopeDeg <= maxSlope) continue;
+
+            // Face inférieure (plafond)
+            if (ny > 0.55) {
+                this.onCeiling = true;
+                this.ceilingSurfaceType = type;
+                continue;
+            }
+
+            // Faces latérales (gauche et droite) : vérifie que le contact est au-dessus de la semelle (>= 4 px)
+            const heightAboveFeet = this.y - contactWorldY;
+            if (Math.abs(nx) > 0.5 && heightAboveFeet >= 4) {
+                const wallNorm = Math.sign(nx);
+                const pushingThisWall = moveDir !== 0 && Math.sign(moveDir) === -wallNorm;
+                const frictionPriority = this.config.surfaceFrictions[type] ?? 0.5;
+                const score = (pushingThisWall ? 10 : 0) + frictionPriority;
+
+                if (score > bestWallScore) {
+                    bestWallScore = score;
+                    this.onWall = true;
+                    this.wallNormalX = wallNorm;
+                    this.wallSurfaceType = type;
+                }
+            }
+        }
+    }
+
+    trySlopeAdhesion(platforms) {
+        const snap = this.config.slopeSnapDistance;
+        const probeY = this.y + snap;
+
+        let bestSnap = Infinity;
+        let bestHit = null;
+        let bestPlat = null;
+
+        for (let i = 0; i < platforms.length; i++) {
+            const p = platforms[i];
+            if (!p || p.type === 'spikes' || p.type === 'trampoline') continue;
+
+            const hit = this.intersectCapsuleOBB(this.x, probeY, p, 0);
+            if (!hit || hit.penetration <= 0) continue;
+
+            const slopeDeg = Phaser.Math.RadToDeg(Math.acos(Phaser.Math.Clamp(-hit.ny, -1, 1)));
+            const maxSlope = this.getMaxSlopeForSurface(p.type || 'block');
+
+            if (hit.ny < -0.35 && slopeDeg <= maxSlope) {
+                const dropDist = snap - hit.penetration;
+                if (dropDist >= -1 && dropDist < bestSnap) {
+                    bestSnap = dropDist;
+                    bestHit = hit;
+                    bestPlat = p;
+                }
+            }
+        }
+
+        if (bestHit && bestPlat) {
+            this.y += Math.max(0, bestSnap);
+            this.vy = 0;
+            this.isGrounded = true;
+            this.surfaceType = bestPlat.type || 'block';
+            this.surfaceFriction = this.config.surfaceFrictions[this.surfaceType] ?? 0.5;
+            this.surfaceSlopeDeg = Phaser.Math.RadToDeg(Math.acos(Phaser.Math.Clamp(-bestHit.ny, -1, 1)));
+            this.surfaceDownhillDir = Math.abs(bestHit.nx) < 0.02 ? 0 : Math.sign(bestHit.nx);
+            this.groundNormal.x = bestHit.nx;
+            this.groundNormal.y = bestHit.ny;
+            this.currentPlatform = bestPlat;
+        }
+    }
+
+    executeJump(force) {
+        this.vy = force;
+        this.triggerSquash(0.74, 1.3);
+        if (this.surfaceType === 'chocolate') {
+            this.emitSurfaceDust(7, [0x4e1c0d, 0x8c3b1e]);
+        } else if (this.surfaceType === 'ice') {
+            this.emitSurfaceDust(6, [0xbae6fd, 0xffffff]);
+        } else {
+            this.emitDust(5);
+        }
+        soundFX.playJump(false);
+    }
+
+    executeWallJump(wallNormalX, wallSurface) {
+        const isChoc = wallSurface === 'chocolate';
+        const pushX = isChoc ? this.config.wallJumpForceXChocolate : this.config.wallJumpForceXBlock;
+        const jumpY = isChoc ? this.config.wallJumpForceYChocolate : this.config.wallJumpForceYBlock;
+
+        this.vx = wallNormalX * pushX;
+        this.vy = jumpY;
+        this.facing = Math.sign(wallNormalX) || this.facing;
+        this.isGrounded = false;
+        this.isSteepSliding = false;
+        this.onWall = false;
+        this.currentPlatform = null;
+
+        this.triggerSquash(0.7, 1.34);
+        if (isChoc) {
+            this.emitSurfaceDust(8, [0x4e1c0d, 0x8c3b1e]);
+        } else {
+            this.emitDust(7);
+        }
+        soundFX.playJump(true);
+    }
+
+    triggerSquash(sx, sy) {
+        this.scaleXVisual = sx;
+        this.scaleYVisual = sy;
+    }
+
+    emitDust(count) {
+        this.emitSurfaceDust(count, [0xfef3c7, 0xfdba74]);
+    }
+
+    emitSurfaceDust(count, tints) {
+        this.dustEmitter.setParticleTint(tints);
+        this.dustEmitter.emitParticleAt(this.x, this.y - 2, count);
+    }
+
+    updateGroundShadow(platforms) {
+        this.groundShadow.clear();
+
+        let closestGroundY = null;
+        for (let i = 0; i < platforms.length; i++) {
+            const p = platforms[i];
+            if (!p || p.type === 'spikes') continue;
+
+            const cx = p.x + p.width * 0.5;
+            const cy = p.y + p.height * 0.5;
+            const hw = p.width * 0.5;
+            const hh = p.height * 0.5;
+            const rad = Phaser.Math.DegToRad(p.angle || 0);
+            const cos = Math.cos(rad);
+            const sin = Math.sin(rad);
+
+            if (Math.abs(cos) < 0.15) continue;
+
+            const dx = this.x - cx;
+            const lx = (dx - hh * sin) / cos;
+            if (Math.abs(lx) <= hw) {
+                const surfaceY = cy + lx * sin - hh * cos;
+                if (surfaceY >= this.y - 6 && (closestGroundY === null || surfaceY < closestGroundY)) {
+                    closestGroundY = surfaceY;
+                }
+            }
+        }
+
+        if (closestGroundY === null) return;
+        const distance = closestGroundY - this.y;
+        if (distance < -6 || distance > 300) return;
+
+        const clampedDist = Math.max(0, distance);
+        const factor = 1 - clampedDist / 300;
+        const shadowWidth = 38 * (0.35 + 0.65 * factor);
+        const shadowAlpha = 0.35 * factor * factor;
+
+        this.groundShadow.fillStyle(0x180408, shadowAlpha);
+        this.groundShadow.fillEllipse(this.x, closestGroundY + 1, shadowWidth, 7);
+    }
+
+    animate(dt, isGrounded, currentMaxSpeed = this.config.moveSpeed) {
+        const vx = this.vx;
+        const vy = this.vy;
+        const speedRatio = Math.min(1, Math.abs(vx) / Math.max(1, currentMaxSpeed));
+
+        const fastLerp = 1 - Math.exp(-18 * dt);
+        const turnLerp = 1 - Math.exp(-16 * dt);
+
+        this.scaleXVisual = Phaser.Math.Linear(this.scaleXVisual, 1, fastLerp);
+        this.scaleYVisual = Phaser.Math.Linear(this.scaleYVisual, 1, fastLerp);
+        this.turnAngle = Phaser.Math.Linear(this.turnAngle, this.facing, turnLerp);
+
+        const targetTilt = Phaser.Math.Clamp((vx / this.config.moveSpeed) * 0.22, -0.35, 0.35);
+        this.coinTilt = Phaser.Math.Linear(this.coinTilt, targetTilt, fastLerp);
+        this.shimmerPhase += dt * 2.2;
+
+        let bobOffset = 0;
+        let backCycle = 0;
+        let frontCycle = Math.PI;
+        let legLift = 0;
+
+        if (!isGrounded) {
+            const airFactor = Phaser.Math.Clamp(vy / 750, -1, 1);
+            backCycle = -0.65 * this.turnAngle + airFactor * 0.35 * this.turnAngle;
+            frontCycle = 0.55 * this.turnAngle - airFactor * 0.25 * this.turnAngle;
+            legLift = vy < 0 ? -4 : 1;
+        } else if (speedRatio > 0.05) {
+            const strideFreq = this.surfaceType === 'ice'
+                ? 5 + speedRatio * 6
+                : this.surfaceType === 'chocolate'
+                    ? 7 + speedRatio * 6
+                    : 10 + speedRatio * 11;
+            this.walkCycle += dt * strideFreq;
+            backCycle = Math.sin(this.walkCycle) * speedRatio;
+            frontCycle = Math.sin(this.walkCycle + Math.PI) * speedRatio;
+            bobOffset = -(1 - Math.cos(this.walkCycle * 2)) * 2.4 * speedRatio;
+        } else {
+            this.idleCycle += dt * 3.6;
+            bobOffset = Math.sin(this.idleCycle) * 1.8;
+            backCycle = 0;
+            frontCycle = 0;
+        }
+
+        this.visualRoot.setScale(this.scaleXVisual, this.scaleYVisual);
+        this.drawCoinBody(bobOffset);
+        this.drawCartoonLegs(backCycle, frontCycle, legLift, !isGrounded, speedRatio);
+    }
+
+    drawCoinBody(bobOffset) {
+        const g = this.coinGraphics;
+        g.clear();
+
+        const centerY = -44 + bobOffset;
+        const turnAbs = Math.abs(this.turnAngle);
+        const radiusX = 11 + 7.5 * turnAbs;
+        const radiusY = 21;
+        const edgeThickness = -5.5 * this.turnAngle;
+
+        g.save();
+        g.translateCanvas(0, centerY);
+        g.rotateCanvas(this.coinTilt);
+
+        g.fillStyle(0xb45309, 1);
+        g.fillEllipse(edgeThickness, 0, radiusX * 2, radiusY * 2);
+
+        g.lineStyle(2.8, 0x18181b, 1);
+        g.strokeEllipse(edgeThickness, 0, radiusX * 2, radiusY * 2);
+
+        g.fillStyle(0xf59e0b, 1);
+        g.fillEllipse(0, 0, radiusX * 2, radiusY * 2);
+
+        g.fillStyle(0xfbbf24, 1);
+        g.fillEllipse(0, 0, (radiusX - 3) * 2, (radiusY - 3) * 2);
+
+        g.lineStyle(2, 0xfef08a, 0.95);
+        g.strokeEllipse(0, 0, radiusX * 2 - 2.5, radiusY * 2 - 2.5);
+
+        g.lineStyle(2.8, 0x18181b, 1);
+        g.strokeEllipse(0, 0, radiusX * 2, radiusY * 2);
+
+        const emblemW = Math.max(2.6, 4.6 * turnAbs);
+        g.fillStyle(0xb45309, 0.95);
+        g.fillRoundedRect(-emblemW / 2, -9.5, emblemW, 19, 2.2);
+        g.fillStyle(0xfef9c3, 0.85);
+        g.fillRoundedRect(-emblemW / 2 + 1, -8.5, Math.max(1.2, emblemW * 0.45), 17, 1);
+
+        const shimmerShift = Math.sin(this.shimmerPhase) * 2;
+        g.fillStyle(0xffffff, 0.38);
+        g.beginPath();
+        g.moveTo((-6 + shimmerShift) * turnAbs, -14);
+        g.lineTo((-1.5 + shimmerShift) * turnAbs, -15);
+        g.lineTo((4.5 + shimmerShift) * turnAbs, 14);
+        g.lineTo((0 + shimmerShift) * turnAbs, 15);
+        g.closePath();
+        g.fillPath();
+
+        g.restore();
+    }
+
+    drawCartoonLegs(backSwing, frontSwing, legLift, isAirborne, speedRatio) {
+        this.drawCartoonLimb(
+            this.backLegGraphics,
+            -5.5 * this.turnAngle,
+            backSwing,
+            legLift,
+            isAirborne,
+            speedRatio,
+            true
+        );
+        this.drawCartoonLimb(
+            this.frontLegGraphics,
+            5.5 * this.turnAngle,
+            frontSwing,
+            legLift,
+            isAirborne,
+            speedRatio,
+            false
+        );
+    }
+
+    drawCartoonLimb(g, hipX, swing, liftY, isAirborne, speedRatio, isBack) {
+        g.clear();
+
+        const hipY = -24 + liftY;
+        const baseAnkleY = -6 + liftY;
+
+        const strideX = swing * 12.5;
+        const stepLift = isAirborne
+            ? -Math.abs(swing) * 3.5
+            : Math.max(0, -swing * this.facing) * 6.5 * speedRatio;
+
+        const ankleX = hipX + strideX;
+        const ankleY = baseAnkleY - stepLift;
+
+        const kneeBendDir = this.turnAngle;
+        const bendAmount = isAirborne ? 7.5 : 4.5 + speedRatio * 4.5;
+        const ctrlX = (hipX + ankleX) * 0.5 + kneeBendDir * bendAmount;
+        const ctrlY = (hipY + ankleY) * 0.5 - 1.5;
+
+        const segments = 8;
+        const points = [];
+        for (let i = 0; i <= segments; i++) {
+            const t = i / segments;
+            const invT = 1 - t;
+            const px = invT * invT * hipX + 2 * invT * t * ctrlX + t * t * ankleX;
+            const py = invT * invT * hipY + 2 * invT * t * ctrlY + t * t * ankleY;
+            points.push({ x: px, y: py });
+        }
+
+        g.lineStyle(7.2, 0x18181b, 1);
+        g.beginPath();
+        g.moveTo(points[0].x, points[0].y);
+        for (let i = 1; i < points.length; i++) {
+            g.lineTo(points[i].x, points[i].y);
+        }
+        g.strokePath();
+
+        g.lineStyle(3.4, isBack ? 0x27272a : 0x3f3f46, 1);
+        g.beginPath();
+        g.moveTo(points[0].x, points[0].y);
+        for (let i = 1; i < points.length; i++) {
+            g.lineTo(points[i].x, points[i].y);
+        }
+        g.strokePath();
+
+        const shoeDir = this.turnAngle;
+        const shoeTilt = isAirborne
+            ? swing * 0.35
+            : -stepLift * 0.045 * shoeDir;
+
+        g.save();
+        g.translateCanvas(ankleX, ankleY + 1);
+        g.rotateCanvas(shoeTilt);
+
+        const shoeX = -5 + 3.5 * shoeDir;
+        const shoeW = 14.5;
+        const shoeH = 8.2;
+
+        g.fillStyle(isBack ? 0xd97706 : 0xfef3c7, 1);
+        g.fillRoundedRect(shoeX, -3, shoeW, shoeH, { tl: 4, tr: 6, bl: 2.5, br: 2.5 });
+
+        g.fillStyle(0xffffff, 1);
+        g.fillRoundedRect(shoeX, 2.5, shoeW, 2.8, 1.5);
+
+        g.fillStyle(0xffffff, 0.75);
+        g.fillEllipse(shoeX + shoeW * 0.5 + 3.2 * shoeDir, -0.5, 4.2, 2.2);
+
+        g.lineStyle(2.4, 0x18181b, 1);
+        g.strokeRoundedRect(shoeX, -3, shoeW, shoeH, { tl: 4, tr: 6, bl: 2.5, br: 2.5 });
+
+        g.restore();
+    }
+
+    preDestroy() {
+        if (this.groundShadow) this.groundShadow.destroy();
+        if (this.dustEmitter) this.dustEmitter.destroy();
+        super.preDestroy();
+    }
+}
