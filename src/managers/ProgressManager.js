@@ -23,6 +23,7 @@ function createEmptyLevelState() {
 
 export class ProgressManager {
     constructor() {
+        this.cloneTimersByLevel = {};
         this.resetState();
     }
 
@@ -30,6 +31,7 @@ export class ProgressManager {
         this.gold = 0;
         this.unlockedLevel = 1;
         this.completedLevels = [];
+        this.cloneTimersByLevel = {};
 
         this.levelStates = {
             1: createEmptyLevelState(),
@@ -58,7 +60,6 @@ export class ProgressManager {
         return (this.globalUpgrades.clone_gold_global_50 || 0) >= 1 ? 1.5 : 1;
     }
 
-    // Compatibilité avec les accesseurs existants (niveau 1 par défaut)
     get goldUpgradeLevel() { return this.getUpgradeLevel('gold_per_run', 1); }
     get cloneUpgradeLevel() { return this.getUpgradeLevel('clone_count', 1); }
     get cloneGoldUpgradeLevel() { return this.getUpgradeLevel('clone_gold', 1); }
@@ -112,8 +113,76 @@ export class ProgressManager {
         this.save(false);
     }
 
+    snapshotLevelCloneTimers(levelId, activeClones) {
+        const bestTimeMs = this.getBestTimeMs(levelId);
+        const count = this.getCloneCount(levelId);
+        if (!bestTimeMs || bestTimeMs <= 0) {
+            delete this.cloneTimersByLevel[levelId];
+            return;
+        }
+
+        const intervalMs = bestTimeMs / count;
+        const timers = [];
+        for (let i = 0; i < count; i++) {
+            const c = activeClones?.[i];
+            if (c && c.activeRun) {
+                timers.push(c.waitingToStart ? -c.startDelayMs : c.elapsedMs);
+            } else {
+                timers.push(-i * intervalMs);
+            }
+        }
+        this.cloneTimersByLevel[levelId] = timers;
+    }
+
+    getLevelCloneTimers(levelId) {
+        const bestTimeMs = this.getBestTimeMs(levelId);
+        const count = this.getCloneCount(levelId);
+        if (!bestTimeMs || bestTimeMs <= 0) return [];
+
+        const existing = this.cloneTimersByLevel[levelId];
+        if (Array.isArray(existing) && existing.length === count) {
+            return existing;
+        }
+
+        const intervalMs = bestTimeMs / count;
+        const fresh = [];
+        for (let i = 0; i < count; i++) {
+            fresh.push(-i * intervalMs);
+        }
+        this.cloneTimersByLevel[levelId] = fresh;
+        return fresh;
+    }
+
+    tickBackgroundClones(dtMs, activeLevelId, onBackgroundLoopComplete) {
+        for (let id = 1; id <= MAX_AVAILABLE_LEVEL; id++) {
+            if (id === activeLevelId) continue;
+
+            const bestTimeMs = this.getBestTimeMs(id);
+            const rec = this.getBestRunRecording(id);
+            if (!bestTimeMs || bestTimeMs <= 0 || !Array.isArray(rec) || rec.length === 0) {
+                continue;
+            }
+
+            const timers = this.getLevelCloneTimers(id);
+            const reward = this.getCloneGoldPerRun(id);
+
+            for (let i = 0; i < timers.length; i++) {
+                timers[i] += dtMs;
+                while (timers[i] >= bestTimeMs) {
+                    timers[i] -= bestTimeMs;
+                    if (onBackgroundLoopComplete) {
+                        onBackgroundLoopComplete(id, reward);
+                    }
+                }
+            }
+        }
+    }
+
     load() {
+        const preservedTimers = { ...this.cloneTimersByLevel };
         this.resetState();
+        this.cloneTimersByLevel = preservedTimers;
+
         try {
             const rawMute = cgSDK.getDataItem(MUTE_STORAGE_KEY);
             if (rawMute !== null) {
@@ -186,7 +255,6 @@ export class ProgressManager {
                     }
                 }
             } else {
-                // Migration depuis la sauvegarde v2 si présente
                 const legacyRaw = cgSDK.getDataItem(LEGACY_PROGRESS_KEY);
                 if (legacyRaw) {
                     const legacy = JSON.parse(legacyRaw);
@@ -302,6 +370,7 @@ export class ProgressManager {
         if (isNewRecord) {
             st.bestTimeMs = finalTimeMs;
             st.bestRunRecording = recording.slice();
+            delete this.cloneTimersByLevel[levelId];
             this.save(true, levelId);
         }
         return isNewRecord;

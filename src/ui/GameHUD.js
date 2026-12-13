@@ -48,6 +48,29 @@ export class GameHUD {
         this.goldHudContainer.add([this.goldBg, coinIcon, this.goldValueText]);
     }
 
+    showBackgroundCloneGain(levelId, amount) {
+        if (!this.goldHudContainer || !this.goldHudContainer.visible) return;
+        const s = this.scene;
+        const tag = s.add.text(24, 68, `+${formatGold(amount)} Gold (Lv.${levelId})`, {
+            fontFamily: 'system-ui, -apple-system, sans-serif',
+            fontSize: '12px',
+            fontWeight: '900',
+            color: '#67e8f9',
+            stroke: '#020617',
+            strokeThickness: 3,
+            resolution: TEXT_RESOLUTION
+        }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(51);
+
+        s.tweens.add({
+            targets: tag,
+            y: 52,
+            alpha: 0,
+            duration: 900,
+            ease: 'Cubic.easeOut',
+            onComplete: () => tag.destroy()
+        });
+    }
+
     createTimerHUD() {
         const s = this.scene;
         this.timerHudContainer = s.add.container(s.scale.width * 0.5, 16).setScrollFactor(0).setDepth(50);
@@ -112,7 +135,6 @@ export class GameHUD {
 
         this.elevatorContainer.add([panelBg, title]);
 
-        // Empilement vertical : Floor 2 en haut, Floor 1 en bas
         const floorsTopToBottom = [2, 1];
         this.floorButtons = floorsTopToBottom.map((floorNum, idx) => {
             const y = 44 + idx * 43;
@@ -127,6 +149,8 @@ export class GameHUD {
 
             const hit = s.add.zone(124, y + 17, 220, 34).setInteractive({ useHandCursor: true });
             hit.on('pointerdown', () => {
+                const currentFloor = this.scene.currentLevelData?.id || 1;
+                if (floorNum === currentFloor) return;
                 if (!this.progress.isLevelUnlocked(floorNum)) return;
                 this.setElevatorVisible(false);
                 this.scene.travelToLevelFloor(floorNum);
@@ -158,7 +182,7 @@ export class GameHUD {
                 b.label.setText(`FLOOR ${b.floorNum} • LOCKED (CLEAR LV.${b.floorNum - 1})`);
                 b.label.setColor('#94a3b8');
             } else if (isCurrent) {
-                b.label.setText(`${dirArrow}FLOOR ${b.floorNum} • CURRENT FLOOR`);
+                b.label.setText(`${dirArrow}FLOOR ${b.floorNum} • HERE`);
                 b.label.setColor('#fef08a');
             } else {
                 const name = b.floorNum === 2 ? 'SKYLINE VIP (ABOVE)' : 'VELVET STAGE (BELOW)';
@@ -358,9 +382,9 @@ export class GameHUD {
         const ridingElevator = Boolean(this.scene.isRidingElevator);
         const inLevel = this.scene.inLevel;
 
-        if (this.goldHudContainer) this.goldHudContainer.setVisible(!editorOpen && !inLevel);
-        if (this.timerHudContainer) this.timerHudContainer.setVisible(!editorOpen && inLevel);
-        if (this.muteButtonContainer) this.muteButtonContainer.setVisible(!editorOpen);
+        if (this.goldHudContainer) this.goldHudContainer.setVisible(!editorOpen && !inLevel && !ridingElevator);
+        if (this.timerHudContainer) this.timerHudContainer.setVisible(!editorOpen && inLevel && !ridingElevator);
+        if (this.muteButtonContainer) this.muteButtonContainer.setVisible(!editorOpen && !ridingElevator);
         if (this.elevatorContainer) {
             this.elevatorContainer.setVisible(!editorOpen && !inLevel && !ridingElevator && this.elevatorVisible);
         }

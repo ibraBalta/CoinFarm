@@ -163,28 +163,23 @@ export class GameScene extends Phaser.Scene {
 
     travelToLevelFloor(floorNum) {
         if (this.isRidingElevator || this.isDead || this.levelCompleted) return;
+        const currentFloor = this.currentLevelId;
+        if (floorNum === currentFloor) {
+            this.hud.setElevatorVisible(false);
+            return;
+        }
         if (!this.progress.isLevelUnlocked(floorNum)) return;
 
         const targetLevel = this.levelsById[floorNum];
         if (!targetLevel) return;
 
-        const currentFloor = this.currentLevelId;
-        if (floorNum === currentFloor) {
-            this.inLevel = false;
-            this.levelRunTimeMs = 0;
-            this.currentRunRecording = [];
-            this.player.resetState(this.currentLevelData.spawn.x, this.currentLevelData.spawn.y);
-            this.hud.syncVisibility();
-            return;
-        }
-
         const elev = this.currentLevelData.hub?.elevatorZone;
         if (!elev || !this.elevatorCabin) {
+            this.progress.snapshotLevelCloneTimers(currentFloor, this.clones);
             this.scene.restart({ levelData: targetLevel, arrivingFromFloor: currentFloor });
             return;
         }
 
-        // Début de la séquence verticale d'ascenseur (Level 2 au-dessus de Level 1)
         this.isRidingElevator = true;
         this.inLevel = false;
         this.levelRunTimeMs = 0;
@@ -195,24 +190,28 @@ export class GameScene extends Phaser.Scene {
 
         const goingUp = floorNum > currentFloor;
         const floorDelta = floorNum - currentFloor;
-        const verticalOffsetY = -floorDelta * 720; // Positif vers le bas, négatif (-720) vers le haut (Level 2)
+        const verticalOffsetY = -floorDelta * 720;
 
-        this.player.resetState(elev.x, elev.y);
+        // Centre doucement le joueur dans la cabine sans téléportation brusque
+        this.player.vx = 0;
+        this.player.vy = 0;
         this.player.facing = 1;
         this.player.turnAngle = 1;
+        this.tweens.add({
+            targets: this.player,
+            x: elev.x,
+            duration: 150,
+            ease: 'Quad.easeOut'
+        });
 
         soundFX.playElevatorDoor();
 
-        // 1. Fermeture des portes de la cabine
-        this.builder.setElevatorDoorsClosed(true, 220, () => {
+        // 1. Fermeture des portes + passage en écran grisé (sauf l'ascenseur)
+        this.builder.setElevatorDoorsClosed(true, 250, () => {
             if (this.elevatorCabinDisplay) {
                 this.elevatorCabinDisplay.setText(goingUp ? `▲ FL.${floorNum}` : `▼ FL.${floorNum}`);
             }
 
-            // Construction de l'aperçu visuel de l'étage de destination au-dessus (y = -720) ou en dessous (y = +720)
-            const destPreview = this._buildElevatorDestinationPreview(targetLevel, verticalOffsetY);
-
-            // Extension temporaire des limites caméra pour le trajet vertical continu
             this.cameras.main.stopFollow();
             const minCamY = Math.min(0, verticalOffsetY);
             const maxCamY = Math.max(this.currentLevelData.worldHeight, verticalOffsetY + targetLevel.worldHeight);
@@ -220,12 +219,12 @@ export class GameScene extends Phaser.Scene {
 
             soundFX.playElevatorMove(goingUp);
 
-            // 2. Ascension / Descente verticale synchronisée (Cabine + Portes + Joueur + Caméra)
+            // 2. Ascension / Descente verticale de la cabine dans l'écran grisé
             const travelTargets = [this.elevatorCabin, this.elevatorDoorContainer, this.player];
             this.tweens.add({
                 targets: travelTargets,
                 y: `+=${verticalOffsetY}`,
-                duration: 1150,
+                duration: 1100,
                 ease: 'Cubic.easeInOut'
             });
 
@@ -233,10 +232,10 @@ export class GameScene extends Phaser.Scene {
                 targets: this.cameras.main,
                 scrollX: 0,
                 scrollY: verticalOffsetY,
-                duration: 1150,
+                duration: 1100,
                 ease: 'Cubic.easeInOut',
                 onComplete: () => {
-                    destPreview.destroy();
+                    this.progress.snapshotLevelCloneTimers(currentFloor, this.clones);
                     this.scene.restart({
                         levelData: targetLevel,
                         arrivingFromFloor: currentFloor
@@ -244,47 +243,6 @@ export class GameScene extends Phaser.Scene {
                 }
             });
         });
-    }
-
-    _buildElevatorDestinationPreview(targetLevel, offsetY) {
-        const preview = this.add.container(0, offsetY).setDepth(3);
-        const g = this.add.graphics();
-
-        const topC = targetLevel.theme?.skyTop ?? 0x0b0510;
-        const botC = targetLevel.theme?.skyBottom ?? 0x331119;
-        g.fillGradientStyle(topC, topC, botC, botC, 1);
-        g.fillRect(0, 0, targetLevel.worldWidth, targetLevel.worldHeight);
-
-        // Sol, plafond et murs du hub de destination
-        (targetLevel.platforms || []).forEach((p) => {
-            if (p.type === 'spikes') return;
-            const color = p.type === 'upgrade_block' ? 0x34d399 : 0x475569;
-            g.fillStyle(color, 0.9).fillRoundedRect(p.x, p.y, p.width, p.height, 6);
-        });
-
-        // Gaine et palier d'arrivée de l'ascenseur à l'étage cible
-        const destElev = targetLevel.hub?.elevatorZone;
-        if (destElev) {
-            const left = destElev.x - destElev.width * 0.5;
-            const top = destElev.y - destElev.height;
-            g.fillStyle(0x020617, 0.65).fillRect(left + 6, 0, destElev.width - 12, targetLevel.worldHeight);
-            g.lineStyle(2, 0xfbbf24, 0.7).strokeRoundedRect(left, top, destElev.width, destElev.height, 10);
-
-            const banner = this.add.text(destElev.x + 150, destElev.y - 95, `FLOOR ${targetLevel.id} • ${targetLevel.name.toUpperCase()}`, {
-                fontFamily: 'system-ui, -apple-system, sans-serif',
-                fontSize: '18px',
-                fontWeight: '900',
-                color: '#fef08a',
-                stroke: '#020617',
-                strokeThickness: 4,
-                resolution: TEXT_RESOLUTION
-            }).setOrigin(0, 0.5);
-            preview.add(banner);
-        }
-
-        preview.add(g);
-        preview.sendToBack(g);
-        return preview;
     }
 
     updateElevatorProximity() {
@@ -298,7 +256,6 @@ export class GameScene extends Phaser.Scene {
         const isInside = insideX && insideY;
         this.hud.setElevatorVisible(isInside);
 
-        // Permet aussi d'utiliser Haut / Bas directement dans la cabine d'ascenseur
         if (isInside) {
             const currentFloor = this.currentLevelId;
             if (
@@ -339,9 +296,15 @@ export class GameScene extends Phaser.Scene {
         }
 
         if (resetSchedule) {
-            const intervalMs = levelBestTime / count;
+            const savedTimers = this.progress.getLevelCloneTimers(levelId);
             for (let i = 0; i < count; i++) {
-                this.clones[i].setRun(levelRecording, levelBestTime, i * intervalMs);
+                const phase = savedTimers[i] ?? 0;
+                if (phase < 0) {
+                    this.clones[i].setRun(levelRecording, levelBestTime, -phase);
+                } else {
+                    this.clones[i].setRun(levelRecording, levelBestTime, 0);
+                    this.clones[i].elapsedMs = phase % levelBestTime;
+                }
             }
         } else {
             for (let i = 0; i < count; i++) {
@@ -658,9 +621,10 @@ export class GameScene extends Phaser.Scene {
     }
 
     updateClones(dtMs) {
-        if (!this.isCampaignMap() || this.clones.length === 0) return;
+        if (!this.isCampaignMap()) return;
         const levelId = this.currentLevelId;
 
+        // 1. Clones visibles du niveau actif
         for (let i = 0; i < this.clones.length; i++) {
             const clone = this.clones[i];
             if (!clone.activeRun) continue;
@@ -684,6 +648,12 @@ export class GameScene extends Phaser.Scene {
                 this.spawnCelebrationText(gx, gy - 44, `+${formatGold(cloneReward)} Gold`, '#67e8f9');
             });
         }
+
+        // 2. Clones des autres niveaux qui continuent de tourner en arrière-plan
+        this.progress.tickBackgroundClones(dtMs, levelId, (bgLevelId, bgReward) => {
+            this.addGold(bgReward, true);
+            this.hud?.showBackgroundCloneGain(bgLevelId, bgReward);
+        });
     }
 
     update(time, delta) {
@@ -709,7 +679,7 @@ export class GameScene extends Phaser.Scene {
         }
 
         const left = this.keys.leftArrow.isDown || this.keys.a.isDown || this.keys.q.isDown || touch.left;
-        const right = this.keys.rightArrow.isDown || this.keys.d.isDown || touch.right;
+        const right = this.keys.rightArrow.isDown || this.keys.d.isDown || this.keys.right;
         const jumpDown = this.keys.upArrow.isDown || this.keys.w.isDown || this.keys.z.isDown || touch.jump;
         const dashJustPressed = Phaser.Input.Keyboard.JustDown(this.keys.space)
             || Phaser.Input.Keyboard.JustDown(this.keys.shift)

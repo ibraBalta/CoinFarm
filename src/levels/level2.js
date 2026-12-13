@@ -31,9 +31,15 @@ export const LEVEL_2_CUSTOM = {
         { id: 'dash_unlock' }
     ],
     platforms: [
-        // Fosse de piques au sol
-
-        // Plateforme de départ
+        {
+            x: 0,
+            y: 692,
+            width: 1652,
+            height: 28,
+            type: 'spikes',
+            angle: 0,
+            z: 0
+        },
         {
             x: 40,
             y: 580,
@@ -43,7 +49,6 @@ export const LEVEL_2_CUSTOM = {
             angle: 0,
             z: 1
         },
-        // Trampoline pour monter vers la terrasse haute
         {
             x: 340,
             y: 556,
@@ -54,7 +59,6 @@ export const LEVEL_2_CUSTOM = {
             angle: 0,
             z: 1
         },
-        // Piste de glace (idéale pour enchaîner un Dash)
         {
             x: 520,
             y: 360,
@@ -64,7 +68,6 @@ export const LEVEL_2_CUSTOM = {
             angle: 0,
             z: 1
         },
-        // Îlot central après le saut / dash
         {
             x: 1030,
             y: 390,
@@ -74,7 +77,6 @@ export const LEVEL_2_CUSTOM = {
             angle: 0,
             z: 1
         },
-        // Mur en chocolat pour wall-jump vertical
         {
             x: 1270,
             y: 200,
@@ -84,7 +86,6 @@ export const LEVEL_2_CUSTOM = {
             angle: 0,
             z: 1
         },
-        // Plateforme VIP du portail de fin
         {
             x: 1410,
             y: 250,
