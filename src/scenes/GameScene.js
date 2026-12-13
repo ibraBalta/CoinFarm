@@ -3,7 +3,6 @@ import { CoinPlayer } from '../entities/CoinPlayer.js';
 import { CloneRunner } from '../entities/CloneRunner.js';
 import { LEVEL_1 } from '../levels/level1.js';
 import { LEVEL_2 } from '../levels/level2.js';
-import { formatRunTime, formatGold } from '../ui/RecordScreen.js';
 import { cgSDK } from '../sdk/crazygames.js';
 import { soundFX } from '../audio/SoundFX.js';
 import { ProgressManager, MAX_AVAILABLE_LEVEL } from '../managers/ProgressManager.js';
@@ -605,7 +604,7 @@ export class GameScene extends Phaser.Scene {
         });
     }
 
-    spawnCelebrationText(x, y, text, color = '#fef08a') {
+    spawnCelebrationText(x, y, text, color = '#fef08a', duration = 1050, floatDistance = 48) {
         const label = this.add.text(x, y, text, {
             fontFamily: 'system-ui, -apple-system, sans-serif',
             fontSize: '18px',
@@ -618,9 +617,9 @@ export class GameScene extends Phaser.Scene {
 
         this.tweens.add({
             targets: label,
-            y: y - 48,
+            y: y - floatDistance,
             alpha: 0,
-            duration: 1050,
+            duration,
             ease: 'Cubic.easeOut',
             onComplete: () => label.destroy()
         });
@@ -661,7 +660,6 @@ export class GameScene extends Phaser.Scene {
 
         if (campaign) {
             const completedLevelId = this.currentLevelId;
-            const wasLevel2UnlockedBefore = this.progress.isLevelUnlocked(2);
             this.progress.markLevelCompleted(completedLevelId);
 
             const pct = Math.min(100, Math.round((this.progress.completedLevels.length / MAX_AVAILABLE_LEVEL) * 100));
@@ -676,14 +674,8 @@ export class GameScene extends Phaser.Scene {
             const earnedGold = this.progress.getGoldPerRun(completedLevelId);
             this.addGold(earnedGold, false);
 
-            if (goal) {
-                this.spawnCelebrationText(goal.x, goal.y - 42, `+${earnedGold} GOLD! (${formatRunTime(finalTimeMs)})`, '#fef08a');
-                if (isNewRecord) {
-                    this.spawnCelebrationText(goal.x, goal.y - 70, '★ NEW RECORD! ★', '#34d399');
-                }
-                if (!wasLevel2UnlockedBefore && this.progress.isLevelUnlocked(2)) {
-                    this.spawnCelebrationText(goal.x, goal.y - 98, '▲ FLOOR 2 UNLOCKED IN ELEVATOR! ▲', '#67e8f9');
-                }
+            if (goal && isNewRecord) {
+                this.spawnCelebrationText(goal.x, goal.y - 46, '★ NEW RECORD! ★', '#34d399', 2200, 72);
             }
         }
 
@@ -762,23 +754,9 @@ export class GameScene extends Phaser.Scene {
             const clone = this.clones[i];
             if (!clone.activeRun) continue;
 
-            clone.update(dtMs, this.activeColliders, (gx, gy) => {
+            clone.update(dtMs, this.activeColliders, () => {
                 const cloneReward = this.progress.getCloneGoldPerRun(levelId);
                 this.addGold(cloneReward, true);
-
-                const miniBurst = this.add.particles(gx, gy - 26, 'particle_soft', {
-                    speed: { min: 40, max: 110 },
-                    scale: { start: 0.55, end: 0 },
-                    alpha: { start: 0.9, end: 0 },
-                    tint: [0x38bdf8, 0xfbbf24],
-                    lifespan: 320,
-                    quantity: 8,
-                    emitting: false
-                }).setDepth(20);
-                miniBurst.explode(8);
-                this.time.delayedCall(350, () => miniBurst.destroy());
-
-                this.spawnCelebrationText(gx, gy - 44, `+${formatGold(cloneReward)} Gold`, '#67e8f9');
             });
         }
 

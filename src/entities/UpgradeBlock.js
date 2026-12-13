@@ -465,27 +465,6 @@ export class UpgradeBlock {
         });
     }
 
-    spawnFloatingLabel(text, color) {
-        const label = this.scene.add.text(this.cx, this.cy - this.boxH * 0.5 - 42, text, {
-            fontFamily: UI_FONT,
-            fontSize: '14px',
-            fontWeight: '900',
-            color,
-            stroke: '#0f172a',
-            strokeThickness: 4,
-            resolution: TEXT_RESOLUTION
-        }).setOrigin(0.5).setDepth(30);
-
-        this.scene.tweens.add({
-            targets: label,
-            y: label.y - 34,
-            alpha: 0,
-            duration: 850,
-            ease: 'Cubic.easeOut',
-            onComplete: () => label.destroy()
-        });
-    }
-
     tryHitFromBelow(currentGold, onPurchase) {
         const now = this.scene.time.now;
         if (now - this.lastHitAt < 220) return false;
@@ -495,7 +474,6 @@ export class UpgradeBlock {
 
         if (this.isMaxed()) {
             soundFX.playBump();
-            this.spawnFloatingLabel('ALREADY MAXED', BLOCK_THEME.maxedHex);
             return false;
         }
 
@@ -503,29 +481,11 @@ export class UpgradeBlock {
         if (cost !== null && currentGold >= cost) {
             const nextLevel = this.level + 1;
             soundFX.playUpgrade();
-
-            const burst = this.scene.add.particles(this.cx, this.cy - 20, 'particle_soft', {
-                speed: { min: 70, max: 190 },
-                scale: { start: 0.75, end: 0 },
-                alpha: { start: 1, end: 0 },
-                tint: [0xfef08a, BLOCK_THEME.frameColor, 0x34d399],
-                lifespan: 380,
-                quantity: 14,
-                emitting: false
-            }).setDepth(20);
-            burst.explode(14);
-            this.scene.time.delayedCall(420, () => burst.destroy());
-
-            this.spawnFloatingLabel(
-                this.def.formatPurchase(nextLevel, this.levelId),
-                BLOCK_THEME.affordableHex
-            );
             onPurchase(cost, nextLevel);
             return true;
         }
 
         soundFX.playBump();
-        this.spawnFloatingLabel(`NEED ${cost} GOLD`, BLOCK_THEME.lockedHex);
         return false;
     }
 

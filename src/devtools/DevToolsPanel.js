@@ -160,7 +160,7 @@ export class DevToolsPanel {
         this.goldBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             if (this.scene.addGold) {
-                this.scene.addGold(100000000000, true);
+                this.scene.addGold(100000, true);
             }
             this.releaseFocus();
         });
