@@ -358,6 +358,16 @@ export class ProgressManager {
         this.save(false);
     }
 
+    unlockAllLevels() {
+        this.unlockedLevel = MAX_AVAILABLE_LEVEL;
+        for (let id = 1; id < MAX_AVAILABLE_LEVEL; id++) {
+            if (!this.completedLevels.includes(id)) {
+                this.completedLevels.push(id);
+            }
+        }
+        this.save(false);
+    }
+
     isLevelUnlocked(levelId) {
         if (levelId <= 1) return true;
         if (levelId > MAX_AVAILABLE_LEVEL) return false;

@@ -49,6 +49,7 @@ export class GameScene extends Phaser.Scene {
             this.currentLevelData = data.levelData;
         }
         this.arrivingFromFloor = data?.arrivingFromFloor || null;
+        this.spawnAtLevelEntrance = Boolean(data?.spawnAtLevelEntrance);
         this.levelCompleted = false;
         this.isDead = false;
         this.isRidingElevator = false;
@@ -58,6 +59,8 @@ export class GameScene extends Phaser.Scene {
         this.currentRunRecording = [];
         this.unsubscribeSettings = null;
         this.onVisibilityChange = null;
+        this._activeCameraWidth = null;
+        this._activeCameraHeight = null;
     }
 
     preload() {
@@ -91,11 +94,18 @@ export class GameScene extends Phaser.Scene {
         const arrivingViaElevator = Boolean(this.arrivingFromFloor && level.hub?.elevatorZone);
         this.builder.createCampaignDecor(this.progress, arrivingViaElevator);
 
-        const spawnPos = arrivingViaElevator
-            ? { x: level.hub.elevatorZone.x, y: level.hub.elevatorZone.y }
-            : level.spawn;
+        let spawnPos = level.spawn;
+        if (arrivingViaElevator) {
+            spawnPos = { x: level.hub.elevatorZone.x, y: level.hub.elevatorZone.y };
+        } else if (this.spawnAtLevelEntrance) {
+            spawnPos = this.getLevelEntrancePosition(level);
+        }
 
         this.player = new CoinPlayer(this, spawnPos.x, spawnPos.y);
+        if (this.spawnAtLevelEntrance) {
+            this.player.facing = 1;
+            this.player.turnAngle = 1;
+        }
         this.player.unlockAbility('dash', this.progress.hasDash);
         this.syncClones(true);
 
@@ -157,8 +167,99 @@ export class GameScene extends Phaser.Scene {
         });
     }
 
+    getAvailableLevels() {
+        return Object.keys(this.levelsById)
+            .map((key) => Number(key))
+            .sort((a, b) => a - b)
+            .map((id) => {
+                const lvl = this.levelsById[id];
+                return {
+                    id,
+                    label: lvl?.name ? `Lvl ${id} - ${lvl.name}` : `Level ${id}`
+                };
+            });
+    }
+
+    getLevelEntrancePosition(level = this.currentLevelData) {
+        const hub = level?.hub;
+        if (hub?.respawn) {
+            return { x: hub.respawn.x, y: hub.respawn.y };
+        }
+        if (hub?.entryX != null) {
+            return { x: Math.max(40, hub.entryX - 60), y: level.spawn.y };
+        }
+        return { x: level.spawn.x, y: level.spawn.y };
+    }
+
+    teleportToLevel(levelId) {
+        if (this.levelEditor?.isEditorActive) return;
+
+        const targetId = Number(levelId);
+        const targetLevel = this.levelsById[targetId];
+        if (!targetLevel) return;
+
+        this.isDead = false;
+        this.levelCompleted = false;
+        this.isRidingElevator = false;
+        this.inLevel = false;
+        this.levelRunTimeMs = 0;
+        this.currentRunRecording = [];
+        this.hud?.setElevatorVisible(false);
+        this.hud?.syncVisibility();
+
+        if (targetId === this.currentLevelId) {
+            const entrancePos = this.getLevelEntrancePosition(this.currentLevelData);
+            this.player.setVisible(true);
+            this.player.resetState(entrancePos.x, entrancePos.y);
+            this.player.facing = 1;
+            this.player.turnAngle = 1;
+            this.updateCameraZoneBounds();
+            return;
+        }
+
+        this.progress.snapshotLevelCloneTimers(this.currentLevelId, this.clones);
+        cgSDK.gameplayStop();
+        this.scene.restart({
+            levelData: targetLevel,
+            spawnAtLevelEntrance: true
+        });
+    }
+
+    unlockAllLevels() {
+        this.progress.unlockAllLevels();
+        this.refreshAllUI();
+        if (this.player) {
+            this.spawnCelebrationText(this.player.x, this.player.y - 54, '🔓 ALL LEVELS UNLOCKED!', '#67e8f9');
+        }
+    }
+
     isCampaignMap(level = this.currentLevelData) {
         return Boolean(level && level.hub && (!this.levelEditor || !this.levelEditor.isEditorActive));
+    }
+
+    getActiveCameraHeight(level = this.currentLevelData) {
+        const hub = level?.hub;
+        if (!this.isCampaignMap(level) || !hub) {
+            return level.worldHeight;
+        }
+        const hubH = hub.height || 720;
+        if (!this.player || this.player.x < hub.entryX) {
+            return hubH;
+        }
+        const floorMargin = hubH - 580;
+        return Math.max(hubH, Math.min(level.worldHeight, Math.round(this.player.y + floorMargin)));
+    }
+
+    updateCameraZoneBounds() {
+        const level = this.currentLevelData;
+        if (!level) return;
+        const targetW = level.worldWidth;
+        const targetH = this.getActiveCameraHeight(level);
+        if (this._activeCameraWidth !== targetW || this._activeCameraHeight !== targetH) {
+            this._activeCameraWidth = targetW;
+            this._activeCameraHeight = targetH;
+            this.cameras.main.setBounds(0, 0, targetW, targetH);
+        }
     }
 
     travelToLevelFloor(floorNum) {
@@ -192,7 +293,6 @@ export class GameScene extends Phaser.Scene {
         const floorDelta = floorNum - currentFloor;
         const verticalOffsetY = -floorDelta * 720;
 
-        // Centre doucement le joueur dans la cabine sans téléportation brusque
         this.player.vx = 0;
         this.player.vy = 0;
         this.player.facing = 1;
@@ -206,21 +306,29 @@ export class GameScene extends Phaser.Scene {
 
         soundFX.playElevatorDoor();
 
-        // 1. Fermeture des portes + passage en écran grisé (sauf l'ascenseur)
         this.builder.setElevatorDoorsClosed(true, 250, () => {
             if (this.elevatorCabinDisplay) {
                 this.elevatorCabinDisplay.setText(goingUp ? `▲ FL.${floorNum}` : `▼ FL.${floorNum}`);
             }
 
             this.cameras.main.stopFollow();
+            const currentHubH = this.currentLevelData.hub?.height || 720;
+            const targetHubH = targetLevel.hub?.height || 720;
             const minCamY = Math.min(0, verticalOffsetY);
-            const maxCamY = Math.max(this.currentLevelData.worldHeight, verticalOffsetY + targetLevel.worldHeight);
+            const maxCamY = Math.max(currentHubH, verticalOffsetY + targetHubH);
+            this._activeCameraWidth = null;
+            this._activeCameraHeight = null;
             this.cameras.main.setBounds(0, minCamY, Math.max(this.currentLevelData.worldWidth, targetLevel.worldWidth), maxCamY - minCamY);
 
             soundFX.playElevatorMove(goingUp);
 
-            // 2. Ascension / Descente verticale de la cabine dans l'écran grisé
-            const travelTargets = [this.elevatorCabin, this.elevatorDoorContainer, this.player];
+            const travelTargets = [
+                this.elevatorCabin,
+                this.elevatorDoorContainer,
+                this.elevatorShaftMask,
+                this.player
+            ].filter(Boolean);
+
             this.tweens.add({
                 targets: travelTargets,
                 y: `+=${verticalOffsetY}`,
@@ -338,7 +446,10 @@ export class GameScene extends Phaser.Scene {
     }
 
     setupCamera(level) {
-        this.cameras.main.setBounds(0, 0, level.worldWidth, level.worldHeight);
+        const activeHeight = this.getActiveCameraHeight(level);
+        this._activeCameraWidth = level.worldWidth;
+        this._activeCameraHeight = activeHeight;
+        this.cameras.main.setBounds(0, 0, level.worldWidth, activeHeight);
         if (level.worldWidth > this.scale.width || level.worldHeight > this.scale.height) {
             this.cameras.main.startFollow(this.player, false, 0.14, 0.14);
             this.cameras.main.setFollowOffset(-50, 30);
@@ -366,8 +477,10 @@ export class GameScene extends Phaser.Scene {
         const showCampaign = this.isCampaignMap(newLevelData);
         this.campaignDecorContainer?.setVisible(showCampaign);
         this.campaignForegroundContainer?.setVisible(showCampaign);
+        this.elevatorShaft?.setVisible(showCampaign);
         this.elevatorCabin?.setVisible(showCampaign);
         this.elevatorDoorContainer?.setVisible(showCampaign);
+        this.elevatorShaftMask?.setVisible(showCampaign && Boolean(this.elevatorDoors?.isClosed));
         this.recordScreen?.setVisible(showCampaign);
 
         if (!showCampaign) {
@@ -384,11 +497,14 @@ export class GameScene extends Phaser.Scene {
         this.currentRunRecording = [];
 
         this.builder.buildLevelEntities(newLevelData, this.progress);
-        this.cameras.main.setBounds(0, 0, newLevelData.worldWidth, newLevelData.worldHeight);
+        this._activeCameraWidth = null;
+        this._activeCameraHeight = null;
+        this.updateCameraZoneBounds();
         this.refreshAllUI();
 
         if (resetPlayer && newLevelData.spawn) {
             this.player.resetState(newLevelData.spawn.x, newLevelData.spawn.y);
+            this.updateCameraZoneBounds();
         }
     }
 
@@ -578,6 +694,7 @@ export class GameScene extends Phaser.Scene {
         } else {
             this.player.resetState(this.currentLevelData.spawn.x, this.currentLevelData.spawn.y);
         }
+        this.updateCameraZoneBounds();
     }
 
     _capturePlayerFrame(t) {
@@ -624,7 +741,6 @@ export class GameScene extends Phaser.Scene {
         if (!this.isCampaignMap()) return;
         const levelId = this.currentLevelId;
 
-        // 1. Clones visibles du niveau actif
         for (let i = 0; i < this.clones.length; i++) {
             const clone = this.clones[i];
             if (!clone.activeRun) continue;
@@ -649,7 +765,6 @@ export class GameScene extends Phaser.Scene {
             });
         }
 
-        // 2. Clones des autres niveaux qui continuent de tourner en arrière-plan
         this.progress.tickBackgroundClones(dtMs, levelId, (bgLevelId, bgReward) => {
             this.addGold(bgReward, true);
             this.hud?.showBackgroundCloneGain(bgLevelId, bgReward);
@@ -705,6 +820,7 @@ export class GameScene extends Phaser.Scene {
             (p) => this.handleBlockHitFromBelow(p)
         );
 
+        this.updateCameraZoneBounds();
         this.updateElevatorProximity();
         this.updateLevelRunTracking(clampedDelta);
         this.checkGoalOverlap();

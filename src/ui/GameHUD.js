@@ -1,5 +1,6 @@
 import { cgSDK } from '../sdk/crazygames.js';
 import { formatRunTime, formatGold } from './RecordScreen.js';
+import { MAX_AVAILABLE_LEVEL } from '../managers/ProgressManager.js';
 
 const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 3));
 
@@ -46,29 +47,6 @@ export class GameHUD {
         }).setOrigin(0, 0.5);
 
         this.goldHudContainer.add([this.goldBg, coinIcon, this.goldValueText]);
-    }
-
-    showBackgroundCloneGain(levelId, amount) {
-        if (!this.goldHudContainer || !this.goldHudContainer.visible) return;
-        const s = this.scene;
-        const tag = s.add.text(24, 68, `+${formatGold(amount)} Gold (Lv.${levelId})`, {
-            fontFamily: 'system-ui, -apple-system, sans-serif',
-            fontSize: '12px',
-            fontWeight: '900',
-            color: '#67e8f9',
-            stroke: '#020617',
-            strokeThickness: 3,
-            resolution: TEXT_RESOLUTION
-        }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(51);
-
-        s.tweens.add({
-            targets: tag,
-            y: 52,
-            alpha: 0,
-            duration: 900,
-            ease: 'Cubic.easeOut',
-            onComplete: () => tag.destroy()
-        });
     }
 
     createTimerHUD() {
@@ -119,15 +97,22 @@ export class GameHUD {
 
     createElevatorSelector() {
         const s = this.scene;
-        this.elevatorContainer = s.add.container(132, 260).setScrollFactor(0).setDepth(60).setVisible(false);
+        const floorsTopToBottom = [];
+        for (let f = MAX_AVAILABLE_LEVEL; f >= 1; f--) {
+            floorsTopToBottom.push(f);
+        }
+
+        const panelW = 164;
+        const panelH = 44 + floorsTopToBottom.length * 42;
+        this.elevatorContainer = s.add.container(176, 260).setScrollFactor(0).setDepth(60).setVisible(false);
 
         const panelBg = s.add.graphics()
-            .fillStyle(0x0f172a, 0.95).fillRoundedRect(0, 0, 248, 138, 14)
-            .lineStyle(2, 0xfbbf24, 0.95).strokeRoundedRect(0, 0, 248, 138, 14);
+            .fillStyle(0x0f172a, 0.95).fillRoundedRect(0, 0, panelW, panelH, 14)
+            .lineStyle(2, 0xfbbf24, 0.95).strokeRoundedRect(0, 0, panelW, panelH, 14);
 
-        const title = s.add.text(124, 22, 'VERTICAL ELEVATOR', {
+        const title = s.add.text(panelW * 0.5, 21, 'ELEVATOR', {
             fontFamily: 'system-ui, -apple-system, sans-serif',
-            fontSize: '13px',
+            fontSize: '12px',
             fontWeight: '900',
             color: '#fef08a',
             resolution: TEXT_RESOLUTION
@@ -135,29 +120,27 @@ export class GameHUD {
 
         this.elevatorContainer.add([panelBg, title]);
 
-        const floorsTopToBottom = [2, 1];
         this.floorButtons = floorsTopToBottom.map((floorNum, idx) => {
-            const y = 44 + idx * 43;
+            const y = 38 + idx * 42;
+            const btnW = panelW - 24;
             const btnBg = s.add.graphics();
-            const label = s.add.text(124, y + 17, '', {
+            const label = s.add.text(panelW * 0.5, y + 17, `FLOOR ${floorNum}`, {
                 fontFamily: 'system-ui, -apple-system, sans-serif',
-                fontSize: '11px',
-                fontWeight: '800',
+                fontSize: '12px',
+                fontWeight: '900',
                 color: '#ffffff',
                 resolution: TEXT_RESOLUTION
             }).setOrigin(0.5);
 
-            const hit = s.add.zone(124, y + 17, 220, 34).setInteractive({ useHandCursor: true });
+            const hit = s.add.zone(panelW * 0.5, y + 17, btnW, 34).setInteractive({ useHandCursor: true });
             hit.on('pointerdown', () => {
-                const currentFloor = this.scene.currentLevelData?.id || 1;
-                if (floorNum === currentFloor) return;
                 if (!this.progress.isLevelUnlocked(floorNum)) return;
                 this.setElevatorVisible(false);
                 this.scene.travelToLevelFloor(floorNum);
             });
 
             this.elevatorContainer.add([btnBg, label, hit]);
-            return { floorNum, btnBg, label, y };
+            return { floorNum, btnBg, label, y, btnW };
         });
 
         this.refreshElevatorSelector();
@@ -170,23 +153,19 @@ export class GameHUD {
         this.floorButtons.forEach((b) => {
             const unlocked = this.progress.isLevelUnlocked(b.floorNum);
             const isCurrent = b.floorNum === currentFloor;
-            const dirArrow = b.floorNum > currentFloor ? '▲ ' : (b.floorNum < currentFloor ? '▼ ' : '● ');
 
             b.btnBg.clear();
             b.btnBg.fillStyle(isCurrent ? 0x1e3a8a : (unlocked ? 0x1e293b : 0x111827), 0.95)
-                .fillRoundedRect(14, b.y, 220, 34, 8);
-            b.btnBg.lineStyle(1.6, isCurrent ? 0xfbbf24 : (unlocked ? 0x34d399 : 0x64748b), 0.9)
-                .strokeRoundedRect(14, b.y, 220, 34, 8);
+                .fillRoundedRect(12, b.y, b.btnW, 34, 8);
+            b.btnBg.lineStyle(1.6, isCurrent ? 0xfbbf24 : (unlocked ? 0x34d399 : 0x475569), 0.9)
+                .strokeRoundedRect(12, b.y, b.btnW, 34, 8);
 
+            b.label.setText(`FLOOR ${b.floorNum}`);
             if (!unlocked) {
-                b.label.setText(`FLOOR ${b.floorNum} • LOCKED (CLEAR LV.${b.floorNum - 1})`);
-                b.label.setColor('#94a3b8');
+                b.label.setColor('#64748b');
             } else if (isCurrent) {
-                b.label.setText(`${dirArrow}FLOOR ${b.floorNum} • HERE`);
                 b.label.setColor('#fef08a');
             } else {
-                const name = b.floorNum === 2 ? 'SKYLINE VIP (ABOVE)' : 'VELVET STAGE (BELOW)';
-                b.label.setText(`${dirArrow}FLOOR ${b.floorNum} • ${name}`);
                 b.label.setColor('#6ee7b7');
             }
         });
@@ -197,6 +176,8 @@ export class GameHUD {
         if (this.elevatorVisible) this.refreshElevatorSelector();
         this.syncVisibility();
     }
+
+    showBackgroundCloneGain() {}
 
     refreshMuteButton() {
         if (!this.muteBtnBg || !this.muteBtnIcon) return;
@@ -382,9 +363,9 @@ export class GameHUD {
         const ridingElevator = Boolean(this.scene.isRidingElevator);
         const inLevel = this.scene.inLevel;
 
-        if (this.goldHudContainer) this.goldHudContainer.setVisible(!editorOpen && !inLevel && !ridingElevator);
-        if (this.timerHudContainer) this.timerHudContainer.setVisible(!editorOpen && inLevel && !ridingElevator);
-        if (this.muteButtonContainer) this.muteButtonContainer.setVisible(!editorOpen && !ridingElevator);
+        if (this.goldHudContainer) this.goldHudContainer.setVisible(!editorOpen && !inLevel);
+        if (this.timerHudContainer) this.timerHudContainer.setVisible(!editorOpen && inLevel);
+        if (this.muteButtonContainer) this.muteButtonContainer.setVisible(!editorOpen);
         if (this.elevatorContainer) {
             this.elevatorContainer.setVisible(!editorOpen && !inLevel && !ridingElevator && this.elevatorVisible);
         }
@@ -394,19 +375,7 @@ export class GameHUD {
         }
     }
 
-    popGoldHud() {
-        if (this.goldHudContainer?.visible) {
-            this.scene.tweens.killTweensOf(this.goldHudContainer);
-            this.goldHudContainer.setScale(1.08);
-            this.scene.tweens.add({
-                targets: this.goldHudContainer,
-                scaleX: 1,
-                scaleY: 1,
-                duration: 240,
-                ease: 'Back.easeOut'
-            });
-        }
-    }
+    popGoldHud() {}
 
     setTimerMs(ms) {
         if (this.timerValueText) {

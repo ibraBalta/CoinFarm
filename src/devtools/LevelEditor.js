@@ -43,9 +43,12 @@ export class LevelEditor {
                 floorTrim: 0xe6b88a,
                 floorBody: 0x9c6234
             },
-            spawn: { x: 220, y: 520 },
+            spawn: { x: 220, y: 580 },
             goal: { x: 1060, y: 480 },
-            platforms: []
+            platforms: [
+                { x: 40, y: 580, width: 180, height: 36, type: 'block', angle: 0, z: 0 },
+                { x: 220, y: 580, width: 180, height: 36, type: 'block', angle: 0, z: 0 }
+            ]
         };
     }
 

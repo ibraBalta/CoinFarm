@@ -143,9 +143,9 @@ export class LevelBuilder {
             s.elevatorDoorContainer.destroy();
             s.elevatorDoorContainer = null;
         }
-        if (s.elevatorBlackoutOverlay) {
-            s.elevatorBlackoutOverlay.destroy();
-            s.elevatorBlackoutOverlay = null;
+        if (s.elevatorShaftMask) {
+            s.elevatorShaftMask.destroy();
+            s.elevatorShaftMask = null;
         }
 
         const level = s.currentLevelData;
@@ -153,16 +153,17 @@ export class LevelBuilder {
         if (!hub) return;
 
         const floorId = level.id || 1;
+        const hubHeight = hub.height || 720;
         const elev = hub.elevatorZone;
         const elevW = elev.width;
         const elevH = elev.height;
         const elevLeft = elev.x - elevW * 0.5;
         const elevTopY = elev.y - elevH;
 
-        // Gaine verticale de l'ascenseur
+        // Gaine verticale de l'ascenseur limitée à la hauteur fixe du hub (720px)
         const shaftG = s.add.graphics();
         const shaftTop = floorId < MAX_AVAILABLE_LEVEL ? -40 : elevTopY - 24;
-        const shaftBottom = floorId > 1 ? level.worldHeight + 40 : elev.y;
+        const shaftBottom = floorId > 1 ? hubHeight + 40 : elev.y;
 
         shaftG.fillStyle(0x020617, 0.55).fillRect(elevLeft + 6, shaftTop, elevW - 12, shaftBottom - shaftTop);
         shaftG.lineStyle(2, 0x334155, 0.85)
@@ -171,6 +172,7 @@ export class LevelBuilder {
             .moveTo(elevLeft + elevW - 8, shaftTop).lineTo(elevLeft + elevW - 8, shaftBottom)
             .strokePath();
 
+        // Câbles métalliques centraux
         shaftG.lineStyle(1.5, 0x94a3b8, 0.45)
             .beginPath()
             .moveTo(elev.x - 10, shaftTop).lineTo(elev.x - 10, elevTopY)
@@ -179,58 +181,12 @@ export class LevelBuilder {
 
         s.campaignDecorContainer.add(shaftG);
 
-        if (floorId < MAX_AVAILABLE_LEVEL) {
-            const upSign = s.add.text(elev.x, elevTopY - 22, `▲ FLOOR ${floorId + 1} ABOVE`, {
-                fontFamily: 'system-ui, -apple-system, sans-serif',
-                fontSize: '10px',
-                fontWeight: '900',
-                color: '#34d399',
-                stroke: '#020617',
-                strokeThickness: 3,
-                resolution: TEXT_RESOLUTION
-            }).setOrigin(0.5);
-            s.campaignDecorContainer.add(upSign);
-        }
-
-        if (floorId > 1) {
-            const downSign = s.add.text(elev.x, elev.y + 20, `▼ FLOOR ${floorId - 1} BELOW`, {
-                fontFamily: 'system-ui, -apple-system, sans-serif',
-                fontSize: '10px',
-                fontWeight: '900',
-                color: '#38bdf8',
-                stroke: '#020617',
-                strokeThickness: 3,
-                resolution: TEXT_RESOLUTION
-            }).setOrigin(0.5);
-            s.campaignDecorContainer.add(downSign);
-        }
-
-        // Voile gris plein écran (depth 52) : masque tout l'écran sauf l'ascenseur (depths 54..56) quand les portes se ferment
-        const blackout = s.add.graphics().setScrollFactor(0).setDepth(52);
-        const drawBlackout = (w, h) => {
-            blackout.clear();
-            blackout.fillStyle(0x1f2937, 1).fillRect(0, 0, w, h);
-            // Rails verticaux discrets de la gaine dans l'écran grisé
-            blackout.lineStyle(2, 0x374151, 0.9)
-                .beginPath()
-                .moveTo(elevLeft + 4, 0).lineTo(elevLeft + 4, h)
-                .moveTo(elevLeft + elevW - 4, 0).lineTo(elevLeft + elevW - 4, h)
-                .strokePath();
-        };
-        drawBlackout(s.scale.width, s.scale.height);
-        blackout.setAlpha(startDoorsClosed ? 0.97 : 0);
-        s.elevatorBlackoutOverlay = blackout;
-
-        const onResizeBlackout = (gameSize) => drawBlackout(gameSize.width, gameSize.height);
-        s.scale.on('resize', onResizeBlackout);
-        s.events.once('shutdown', () => s.scale.off('resize', onResizeBlackout));
-
-        // Cabine d'ascenseur mobile (fond opaque pour rester 100% nette sur l'écran grisé)
-        const cabin = s.add.container(elev.x, elev.y).setDepth(startDoorsClosed ? 54 : 6);
+        // Cabine d'ascenseur mobile (ancrée au sol elev.y)
+        const cabin = s.add.container(elev.x, elev.y).setDepth(6);
         const cabinBg = s.add.graphics();
-        cabinBg.fillStyle(0x0f172a, 1).fillRoundedRect(-elevW * 0.5, -elevH, elevW, elevH, 10);
-        cabinBg.fillStyle(0xfef08a, 0.1).fillRoundedRect(-elevW * 0.5 + 6, -elevH + 22, elevW - 12, elevH - 28, 6);
-        cabinBg.lineStyle(2.6, 0xfbbf24, 1).strokeRoundedRect(-elevW * 0.5, -elevH, elevW, elevH, 10);
+        cabinBg.fillStyle(0x0f172a, 0.92).fillRoundedRect(-elevW * 0.5, -elevH, elevW, elevH, 10);
+        cabinBg.fillStyle(0xfef08a, 0.08).fillRoundedRect(-elevW * 0.5 + 6, -elevH + 22, elevW - 12, elevH - 28, 6);
+        cabinBg.lineStyle(2.4, 0xfbbf24, 0.95).strokeRoundedRect(-elevW * 0.5, -elevH, elevW, elevH, 10);
 
         cabinBg.fillStyle(0x1e293b, 1).fillRoundedRect(-28, -elevH + 5, 56, 16, 4);
         const floorDisplay = s.add.text(0, -elevH + 13, `FLOOR ${floorId}`, {
@@ -245,19 +201,33 @@ export class LevelBuilder {
         s.elevatorCabin = cabin;
         s.elevatorCabinDisplay = floorDisplay;
 
+        // Paroi gris foncé autour de l'ascenseur lorsque les portes sont fermées
+        const shaftMask = s.add.graphics().setPosition(elev.x, elev.y).setDepth(11.5);
+        const span = 4000;
+        const halfW = elevW * 0.5;
+        shaftMask.fillStyle(0x1e293b, 1);
+        shaftMask.fillRect(-span, -span, span * 2, span - elevH); // Haut
+        shaftMask.fillRect(-span, 0, span * 2, span); // Bas
+        shaftMask.fillRect(-span, -elevH, span - halfW, elevH); // Gauche
+        shaftMask.fillRect(halfW, -elevH, span, elevH); // Droite
+        shaftMask.lineStyle(4, 0x0f172a, 1).strokeRoundedRect(-halfW - 2, -elevH - 2, elevW + 4, elevH + 4, 12);
+        shaftMask.setAlpha(startDoorsClosed ? 1 : 0);
+        shaftMask.setVisible(startDoorsClosed);
+        s.elevatorShaftMask = shaftMask;
+
         // Portes coulissantes
-        const doorContainer = s.add.container(elev.x, elev.y).setDepth(startDoorsClosed ? 56 : 12);
+        const doorContainer = s.add.container(elev.x, elev.y).setDepth(12);
         const doorW = (elevW - 12) * 0.5;
         const doorH = elevH - 26;
         const doorTop = -elevH + 22;
 
         const leftDoor = s.add.graphics();
-        leftDoor.fillStyle(0x334155, 1).fillRoundedRect(0, doorTop, doorW, doorH, { tl: 4, tr: 0, bl: 4, br: 0 });
-        leftDoor.lineStyle(1.6, 0xfbbf24, 0.85).strokeRoundedRect(0, doorTop, doorW, doorH, { tl: 4, tr: 0, bl: 4, br: 0 });
+        leftDoor.fillStyle(0x1e293b, 0.94).fillRoundedRect(0, doorTop, doorW, doorH, { tl: 4, tr: 0, bl: 4, br: 0 });
+        leftDoor.lineStyle(1.5, 0xfbbf24, 0.7).strokeRoundedRect(0, doorTop, doorW, doorH, { tl: 4, tr: 0, bl: 4, br: 0 });
 
         const rightDoor = s.add.graphics();
-        rightDoor.fillStyle(0x334155, 1).fillRoundedRect(0, doorTop, doorW, doorH, { tl: 0, tr: 4, bl: 0, br: 4 });
-        rightDoor.lineStyle(1.6, 0xfbbf24, 0.85).strokeRoundedRect(0, doorTop, doorW, doorH, { tl: 0, tr: 4, bl: 0, br: 4 });
+        rightDoor.fillStyle(0x1e293b, 0.94).fillRoundedRect(0, doorTop, doorW, doorH, { tl: 0, tr: 4, bl: 0, br: 4 });
+        rightDoor.lineStyle(1.5, 0xfbbf24, 0.7).strokeRoundedRect(0, doorTop, doorW, doorH, { tl: 0, tr: 4, bl: 0, br: 4 });
 
         const closedLeftX = -doorW;
         const closedRightX = 0;
@@ -309,7 +279,7 @@ export class LevelBuilder {
         });
     }
 
-    setElevatorDoorsClosed(closed, durationMs = 240, onComplete = null) {
+    setElevatorDoorsClosed(closed, durationMs = 220, onComplete = null) {
         const s = this.scene;
         const doors = s.elevatorDoors;
         if (!doors) {
@@ -322,24 +292,23 @@ export class LevelBuilder {
         }
         doors.isClosed = closed;
 
-        // Place l'ascenseur et le joueur au-dessus du voile gris (depth 52) pendant le trajet
-        if (closed) {
-            s.elevatorCabin?.setDepth(54);
-            s.player?.setDepth(55);
-            s.elevatorDoorContainer?.setDepth(56);
-        }
-
-        if (s.elevatorBlackoutOverlay) {
-            s.tweens.killTweensOf(s.elevatorBlackoutOverlay);
+        s.tweens.killTweensOf([doors.leftDoor, doors.rightDoor]);
+        if (s.elevatorShaftMask) {
+            s.tweens.killTweensOf(s.elevatorShaftMask);
+            s.elevatorShaftMask.setVisible(true);
             s.tweens.add({
-                targets: s.elevatorBlackoutOverlay,
-                alpha: closed ? 0.97 : 0,
+                targets: s.elevatorShaftMask,
+                alpha: closed ? 1 : 0,
                 duration: durationMs,
-                ease: 'Cubic.easeOut'
+                ease: 'Cubic.easeOut',
+                onComplete: () => {
+                    if (!closed && s.elevatorShaftMask) {
+                        s.elevatorShaftMask.setVisible(false);
+                    }
+                }
             });
         }
 
-        s.tweens.killTweensOf([doors.leftDoor, doors.rightDoor]);
         s.tweens.add({
             targets: doors.leftDoor,
             x: closed ? doors.closedLeftX : doors.openLeftX,
@@ -354,11 +323,6 @@ export class LevelBuilder {
             duration: durationMs,
             ease: 'Cubic.easeOut',
             onComplete: () => {
-                if (!closed) {
-                    s.elevatorCabin?.setDepth(6);
-                    s.player?.setDepth(10);
-                    s.elevatorDoorContainer?.setDepth(12);
-                }
                 if (onComplete) onComplete();
             }
         });

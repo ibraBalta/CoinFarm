@@ -1,67 +1,71 @@
-import Phaser from 'phaser';
 import { soundFX } from '../audio/SoundFX.js';
+import { formatGold } from '../ui/RecordScreen.js';
 
 const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 3));
+const UI_FONT = 'system-ui, -apple-system, sans-serif';
+
+const BLOCK_THEME = {
+    frameColor: 0xfbbf24,
+    bodyColor: 0x0f172a,
+    headerColor: 0x1e293b,
+    screenColor: 0x060b16,
+    bracketColor: 0x475569,
+    textHex: '#fef08a',
+    subTextHex: '#fde68a',
+    affordableHex: '#34d399',
+    lockedHex: '#fca5a5',
+    maxedHex: '#c4b5fd'
+};
 
 export const UPGRADE_DEFINITIONS = {
     gold_per_run: {
         title: 'GOLD / RUN',
         scope: 'level',
         maxLevel: Infinity,
-        accentColor: 0xfbbf24,
-        accentHex: '#fbbf24',
         baseCost: 3,
         growth: 1.75,
-        formatEffect: (level) => `+${1 + level} Gold (Next +${2 + level})`,
+        formatCenter: (level) => `+${1 + level} → +${2 + level}`,
         formatPurchase: (nextLevel) => `+${1 + nextLevel} GOLD / RUN!`
     },
     clone_count: {
         title: 'CLONES',
         scope: 'level',
         maxLevel: Infinity,
-        accentColor: 0x38bdf8,
-        accentHex: '#38bdf8',
         baseCost: 10,
         growth: 2.1,
-        formatEffect: (level) => `${1 + level} Clones (Next ${2 + level})`,
+        formatCenter: (level) => `${1 + level} → ${2 + level}`,
         formatPurchase: (nextLevel) => `${1 + nextLevel} CLONES!`
     },
     clone_gold: {
         title: 'CLONE GOLD',
         scope: 'level',
         maxLevel: Infinity,
-        accentColor: 0x67e8f9,
-        accentHex: '#67e8f9',
         baseCost: 2,
         growth: 1.75,
-        formatEffect: (level) => {
-            const cur = ((1 + level) * 0.1).toFixed(1);
-            const nxt = ((2 + level) * 0.1).toFixed(1);
-            return `+${cur} Gold (Next +${nxt})`;
+        formatCenter: (level) => {
+            const cur = formatGold((1 + level) * 0.1);
+            const nxt = formatGold((2 + level) * 0.1);
+            return `+${cur} → +${nxt}`;
         },
-        formatPurchase: (nextLevel) => `+${((1 + nextLevel) * 0.1).toFixed(1)} CLONE GOLD!`
+        formatPurchase: (nextLevel) => `+${formatGold((1 + nextLevel) * 0.1)} CLONE GOLD!`
     },
     clone_gold_global_50: {
-        title: 'GLOBAL +50% CLONE GOLD',
+        title: 'CLONE BONUS',
         scope: 'global',
         maxLevel: 1,
-        accentColor: 0xa78bfa,
-        accentHex: '#c4b5fd',
         baseCost: 15,
         growth: 1,
-        formatEffect: (level) => (level >= 1 ? 'ACTIVE: +50% All Levels' : '+50% Clone Gold (All Levels)'),
-        formatPurchase: () => '+50% GLOBAL CLONE GOLD!'
+        formatCenter: (level) => (level >= 1 ? '+50%' : '×1.5'),
+        formatPurchase: () => '+50% CLONE GOLD!'
     },
     dash_unlock: {
         title: 'DASH SKILL',
         scope: 'skill',
         maxLevel: 1,
-        accentColor: 0x34d399,
-        accentHex: '#34d399',
         baseCost: 12,
         growth: 1,
-        formatEffect: (level) => (level >= 1 ? 'UNLOCKED [SPACE / SHIFT]' : 'Unlock Dash [SPACE / SHIFT]'),
-        formatPurchase: () => 'DASH SKILL UNLOCKED!'
+        formatCenter: (level) => (level >= 1 ? 'ACTIVE' : 'UNLOCK'),
+        formatPurchase: () => 'DASH UNLOCKED!'
     }
 };
 
@@ -81,73 +85,110 @@ export class UpgradeBlock {
         this.level = initialLevel;
         this.lastHitAt = 0;
 
+        this.boxW = Math.max(108, platformData.width);
+        this.boxH = Math.max(100, platformData.height);
+
         const cx = platformData.x + platformData.width * 0.5;
         const cy = platformData.y + platformData.height * 0.5;
         this.cx = cx;
         this.cy = cy;
 
         this.root = scene.add.container(cx, cy).setDepth(7);
+
+        // Rails discrets reliant le bloc au plafond du hub
+        this.mountGraphics = scene.add.graphics();
+        this.root.add(this.mountGraphics);
+        this.drawCeilingMounts();
+
+        // Conteneur principal animé lors du choc par le dessous (bloc + panneau attaché)
         this.bumpContainer = scene.add.container(0, 0);
         this.root.add(this.bumpContainer);
 
         this.glowRing = scene.add.graphics();
         this.podGraphics = scene.add.graphics();
-        this.iconGraphics = scene.add.graphics();
+        this.priceCoinGraphics = scene.add.graphics();
         this.bumperPad = scene.add.graphics();
-        this.bumpContainer.add([this.glowRing, this.podGraphics, this.iconGraphics, this.bumperPad]);
 
-        this.badgeContainer = scene.add.container(0, Math.round(-platformData.height * 0.5 - 44));
-        this.root.add(this.badgeContainer);
+        const hh = this.boxH * 0.5;
 
-        this.badgeBg = scene.add.graphics();
-        this.badgeTitle = scene.add.text(0, -17, '', {
-            fontFamily: 'system-ui, -apple-system, sans-serif',
+        // Texte du panneau supérieur attaché au bloc (ex: GOLD / RUN, DASH SKILL)
+        this.signY = -hh - 17;
+        this.titleText = scene.add.text(0, this.signY, this.def.title, {
+            fontFamily: UI_FONT,
             fontSize: '11px',
             fontWeight: '900',
-            color: this.def.accentHex,
+            color: BLOCK_THEME.textHex,
             resolution: TEXT_RESOLUTION
         }).setOrigin(0.5);
 
-        this.badgeEffect = scene.add.text(0, 0, '', {
-            fontFamily: 'system-ui, -apple-system, sans-serif',
+        // Niveau d'upgrade dans le bandeau haut du carré
+        this.levelText = scene.add.text(0, -hh + 12, '', {
+            fontFamily: UI_FONT,
+            fontSize: '10px',
+            fontWeight: '900',
+            color: BLOCK_THEME.subTextHex,
+            resolution: TEXT_RESOLUTION
+        }).setOrigin(0.5);
+
+        // Valeur de progression au centre du carré (+6 -> +7) à la place des logos
+        this.valueText = scene.add.text(0, -4, '', {
+            fontFamily: UI_FONT,
+            fontSize: '18px',
+            fontWeight: '900',
+            color: BLOCK_THEME.textHex,
+            resolution: TEXT_RESOLUTION
+        }).setOrigin(0.5);
+
+        // Prix affiché dans la cartouche basse du carré
+        this.priceText = scene.add.text(0, hh - 20, '', {
+            fontFamily: UI_FONT,
             fontSize: '12px',
-            fontWeight: '800',
-            color: '#f8fafc',
+            fontWeight: '900',
+            color: BLOCK_THEME.affordableHex,
             resolution: TEXT_RESOLUTION
         }).setOrigin(0.5);
 
-        this.badgeCost = scene.add.text(0, 17, '', {
-            fontFamily: 'system-ui, -apple-system, sans-serif',
-            fontSize: '12px',
-            fontWeight: '800',
-            color: '#34d399',
-            resolution: TEXT_RESOLUTION
-        }).setOrigin(0.5);
-
-        this.badgeContainer.add([this.badgeBg, this.badgeTitle, this.badgeEffect, this.badgeCost]);
+        this.bumpContainer.add([
+            this.glowRing,
+            this.podGraphics,
+            this.priceCoinGraphics,
+            this.bumperPad,
+            this.titleText,
+            this.levelText,
+            this.valueText,
+            this.priceText
+        ]);
 
         this.drawPod(currentGold);
         this.refreshInfo(this.level, currentGold);
 
         scene.tweens.add({
             targets: this.glowRing,
-            scaleX: 1.07,
-            scaleY: 1.07,
-            alpha: 0.42,
-            duration: 900,
+            scaleX: 1.04,
+            scaleY: 1.04,
+            alpha: 0.45,
+            duration: 950,
             yoyo: true,
             repeat: -1,
             ease: 'Sine.easeInOut'
         });
+    }
 
-        scene.tweens.add({
-            targets: this.iconGraphics,
-            y: -2.5,
-            duration: 1100,
-            yoyo: true,
-            repeat: -1,
-            ease: 'Sine.easeInOut'
-        });
+    drawCeilingMounts() {
+        const g = this.mountGraphics;
+        g.clear();
+        const signTopLocalY = -this.boxH * 0.5 - 30;
+        const ceilingWorldY = 28;
+        const ceilingLocalY = ceilingWorldY - this.cy;
+
+        if (ceilingLocalY < signTopLocalY - 10) {
+            const railOffset = this.boxW * 0.28;
+            g.lineStyle(2, 0x334155, 0.5)
+                .beginPath()
+                .moveTo(-railOffset, ceilingLocalY).lineTo(-railOffset, signTopLocalY)
+                .moveTo(railOffset, ceilingLocalY).lineTo(railOffset, signTopLocalY)
+                .strokePath();
+        }
     }
 
     getCost() {
@@ -158,70 +199,107 @@ export class UpgradeBlock {
         return this.level >= this.def.maxLevel;
     }
 
-    isGlobalOrSkill() {
-        return this.def.scope === 'global' || this.def.scope === 'skill';
-    }
-
     drawPod(currentGold) {
-        const w = this.platformData.width;
-        const h = this.platformData.height;
+        const w = this.boxW;
+        const h = this.boxH;
         const hw = w * 0.5;
         const hh = h * 0.5;
         const cost = this.getCost();
         const maxed = this.isMaxed();
         const affordable = !maxed && cost !== null && currentGold >= cost;
-        const neonColor = maxed ? 0xa78bfa : (affordable ? 0x34d399 : this.def.accentColor);
 
+        // Halo périphérique uniforme
         const glow = this.glowRing;
         glow.clear();
-        glow.lineStyle(3, neonColor, affordable ? 0.85 : 0.35);
-        glow.strokeRoundedRect(-hw - 4, -hh - 4, w + 8, h + 8, 14);
+        glow.lineStyle(2.5, BLOCK_THEME.frameColor, affordable ? 0.8 : 0.28);
+        glow.strokeRoundedRect(-hw - 4, -hh - 4, w + 8, h + 8, 15);
 
         const g = this.podGraphics;
         g.clear();
-        g.fillStyle(0x020617, 0.42).fillRoundedRect(-hw + 4, -hh + 6, w, h, 12);
-        g.fillStyle(0x334155, 1).fillRoundedRect(-hw - 3, -hh + 10, 6, h - 22, 3).fillRoundedRect(hw - 3, -hh + 10, 6, h - 22, 3);
-        g.fillStyle(0x0f172a, 1).fillRoundedRect(-hw, -hh, w, h, 12);
-        g.fillStyle(this.isGlobalOrSkill() ? 0x059669 : 0xd97706, 1)
-            .fillRoundedRect(-hw + 3, -hh + 3, w - 6, 11, { tl: 9, tr: 9, bl: 3, br: 3 });
-        g.fillStyle(0xfef08a, 0.65).fillRoundedRect(-hw + 8, -hh + 5, w - 16, 3, 1.5);
-        g.fillStyle(affordable ? 0x064e3b : 0x1e293b, 0.95).fillRoundedRect(-hw + 8, -hh + 16, w - 16, h - 28, 7);
-        g.lineStyle(1.6, neonColor, 0.85).strokeRoundedRect(-hw + 8, -hh + 16, w - 16, h - 28, 7);
-        g.lineStyle(2.6, 0xfbbf24, 0.95).strokeRoundedRect(-hw, -hh, w, h, 12);
 
+        // --- 1. PANNEAU SUPÉRIEUR ATTACHÉ AU BLOC ---
+        const signW = Math.max(w + 8, Math.ceil(this.titleText.width) + 22);
+        const signH = 26;
+        const signTop = -hh - 30;
+        const signBottom = signTop + signH;
+
+        // Pattes de fixation métalliques soudées entre le panneau et le haut du bloc
+        g.fillStyle(BLOCK_THEME.bracketColor, 1)
+            .fillRect(-26, signBottom - 1, 7, 7)
+            .fillRect(19, signBottom - 1, 7, 7);
+        g.lineStyle(1.2, BLOCK_THEME.frameColor, 0.7)
+            .strokeRect(-26, signBottom - 1, 7, 7)
+            .strokeRect(19, signBottom - 1, 7, 7);
+
+        // Ombre et plaque du panneau attaché
+        g.fillStyle(0x020617, 0.45).fillRoundedRect(-signW * 0.5 + 3, signTop + 4, signW, signH, 8);
+        g.fillStyle(BLOCK_THEME.bodyColor, 0.98).fillRoundedRect(-signW * 0.5, signTop, signW, signH, 8);
+        g.fillStyle(BLOCK_THEME.headerColor, 0.9).fillRoundedRect(-signW * 0.5 + 3, signTop + 3, signW - 6, signH - 6, 5);
+        g.lineStyle(2, BLOCK_THEME.frameColor, 0.95).strokeRoundedRect(-signW * 0.5, signTop, signW, signH, 8);
+
+        // Rivets dorés aux coins du panneau
+        g.fillStyle(BLOCK_THEME.frameColor, 0.9)
+            .fillCircle(-signW * 0.5 + 6, signTop + signH * 0.5, 1.8)
+            .fillCircle(signW * 0.5 - 6, signTop + signH * 0.5, 1.8);
+
+        // --- 2. CORPS DU CARRÉ D'UPGRADE ---
+        g.fillStyle(0x020617, 0.48).fillRoundedRect(-hw + 4, -hh + 6, w, h, 13);
+
+        // Fixations latérales uniformes
+        g.fillStyle(BLOCK_THEME.bracketColor, 1)
+            .fillRoundedRect(-hw - 3, -hh + 18, 5, h - 38, 2.5)
+            .fillRoundedRect(hw - 2, -hh + 18, 5, h - 38, 2.5);
+
+        // Châssis principal
+        g.fillStyle(BLOCK_THEME.bodyColor, 0.98).fillRoundedRect(-hw, -hh, w, h, 13);
+
+        // Bandeau haut interne (Niveau d'upgrade)
+        const headerH = 20;
+        g.fillStyle(BLOCK_THEME.headerColor, 1)
+            .fillRoundedRect(-hw + 3, -hh + 3, w - 6, headerH, { tl: 10, tr: 10, bl: 3, br: 3 });
+        g.lineStyle(1, BLOCK_THEME.frameColor, 0.4)
+            .beginPath()
+            .moveTo(-hw + 6, -hh + 3 + headerH)
+            .lineTo(hw - 6, -hh + 3 + headerH)
+            .strokePath();
+
+        // Écran central affichant "+6 -> +7"
+        const screenTop = -hh + 26;
+        const screenH = h - 61;
+        g.fillStyle(BLOCK_THEME.screenColor, 0.98)
+            .fillRoundedRect(-hw + 8, screenTop, w - 16, screenH, 7);
+        g.lineStyle(1.4, BLOCK_THEME.frameColor, 0.55)
+            .strokeRoundedRect(-hw + 8, screenTop, w - 16, screenH, 7);
+
+        // Reflet diagonal discret sur l'écran
+        g.fillStyle(0xffffff, 0.035)
+            .beginPath()
+            .moveTo(-hw + 10, screenTop + 2)
+            .lineTo(-hw + 32, screenTop + 2)
+            .lineTo(-hw + 16, screenTop + screenH - 2)
+            .lineTo(-hw + 10, screenTop + screenH - 2)
+            .closePath()
+            .fillPath();
+
+        // Cartouche basse pour le prix
+        const priceBoxTop = hh - 31;
+        const priceBoxH = 21;
+        g.fillStyle(BLOCK_THEME.headerColor, 1)
+            .fillRoundedRect(-hw + 8, priceBoxTop, w - 16, priceBoxH, 6);
+        g.lineStyle(1.2, BLOCK_THEME.frameColor, 0.45)
+            .strokeRoundedRect(-hw + 8, priceBoxTop, w - 16, priceBoxH, 6);
+
+        // Bordure extérieure dorée uniforme
+        g.lineStyle(2.4, BLOCK_THEME.frameColor, 0.95)
+            .strokeRoundedRect(-hw, -hh, w, h, 13);
+
+        // Plaque d'impact inférieure (bumper)
         const pad = this.bumperPad;
         pad.clear();
-        pad.fillStyle(neonColor, 1).fillRoundedRect(-hw + 12, hh - 7, w - 24, 7, { tl: 2, tr: 2, bl: 5, br: 5 });
-        pad.fillStyle(0xffffff, 0.45).fillRoundedRect(-hw + 16, hh - 6, w - 32, 2, 1);
-
-        this.drawCenterIcon();
-    }
-
-    drawCenterIcon() {
-        const icon = this.iconGraphics;
-        icon.clear();
-
-        if (this.upgradeId === 'clone_count') {
-            icon.fillStyle(0x0284c7, 1).fillEllipse(-6, 1, 14, 18);
-            icon.lineStyle(1.8, 0xe0f2fe, 0.9).strokeEllipse(-6, 1, 14, 18);
-            icon.fillStyle(0x38bdf8, 1).fillEllipse(5, 3, 14, 18);
-            icon.lineStyle(1.8, 0xffffff, 0.95).strokeEllipse(5, 3, 14, 18);
-            icon.fillStyle(0xfef08a, 0.95).fillRoundedRect(3.5, -2, 3, 10, 1.2);
-        } else if (this.upgradeId === 'clone_gold' || this.upgradeId === 'clone_gold_global_50') {
-            icon.fillStyle(0x0284c7, 1).fillCircle(2, 3, 12);
-            icon.fillStyle(0xa78bfa, 1).fillCircle(0, 2, 12);
-            icon.lineStyle(2, 0xfef08a, 0.95).strokeCircle(0, 2, 9);
-            icon.fillStyle(0xfbbf24, 1).fillCircle(0, 2, 5.5);
-        } else if (this.upgradeId === 'dash_unlock') {
-            icon.fillStyle(0x34d399, 1);
-            icon.fillTriangle(-9, -5, 4, 2, -9, 9);
-            icon.fillTriangle(1, -5, 14, 2, 1, 9);
-        } else {
-            icon.fillStyle(0xb45309, 1).fillCircle(2, 3, 12);
-            icon.fillStyle(0xfbbf24, 1).fillCircle(0, 2, 12);
-            icon.lineStyle(2, 0xfef08a, 0.95).strokeCircle(0, 2, 9.5);
-            icon.fillStyle(0xb45309, 0.95).fillRoundedRect(-2, -4, 4, 12, 1.5);
-        }
+        pad.fillStyle(BLOCK_THEME.frameColor, 1)
+            .fillRoundedRect(-hw + 14, hh - 7, w - 28, 7, { tl: 2, tr: 2, bl: 6, br: 6 });
+        pad.fillStyle(0xfef08a, 0.65)
+            .fillRoundedRect(-hw + 18, hh - 6, w - 36, 2, 1);
     }
 
     refreshInfo(level, currentGold) {
@@ -229,31 +307,54 @@ export class UpgradeBlock {
         const cost = this.getCost();
         const maxed = this.isMaxed();
         const affordable = !maxed && cost !== null && currentGold >= cost;
-        const tag = this.def.scope === 'skill'
-            ? 'SKILL'
-            : (this.def.scope === 'global' ? 'GLOBAL' : `LVL ${this.levelId} • Lv.${level}`);
+        const hh = this.boxH * 0.5;
 
-        this.badgeTitle.setText(`${this.def.title} • ${tag}`);
-        this.badgeEffect.setText(this.def.formatEffect(level));
+        // Titre dans le panneau supérieur attaché
+        this.titleText.setText(this.def.title);
+        this.titleText.setColor(BLOCK_THEME.textHex);
 
-        if (maxed || cost === null) {
-            this.badgeCost.setText('MAXED');
-            this.badgeCost.setColor('#c4b5fd');
+        // Niveau d'upgrade seul
+        if (this.def.maxLevel === 1) {
+            this.levelText.setText(maxed ? 'MAXED' : 'SKILL');
         } else {
-            this.badgeCost.setText(`Cost: ${cost} Gold`);
-            this.badgeCost.setColor(affordable ? '#34d399' : '#fca5a5');
+            this.levelText.setText(`LV. ${level}`);
+        }
+        this.levelText.setColor(BLOCK_THEME.subTextHex);
+
+        // Progression chiffrée au centre (+6 -> +7) à la place des logos
+        this.valueText.setText(this.def.formatCenter(level));
+        this.valueText.setColor(BLOCK_THEME.textHex);
+        this.valueText.setScale(1);
+        const maxInnerW = this.boxW - 24;
+        if (this.valueText.width > maxInnerW) {
+            this.valueText.setScale(maxInnerW / this.valueText.width);
         }
 
-        const plaqueW = Math.max(
-            154,
-            Math.ceil(Math.max(this.badgeTitle.width, this.badgeEffect.width, this.badgeCost.width)) + 24
-        );
-        const plaqueH = 56;
-        const bg = this.badgeBg;
-        bg.clear();
-        bg.fillStyle(0x0f172a, 0.92).fillRoundedRect(-plaqueW * 0.5, -plaqueH * 0.5, plaqueW, plaqueH, 10);
-        bg.lineStyle(1.6, maxed ? 0xa78bfa : (affordable ? 0x34d399 : this.def.accentColor), 0.85)
-            .strokeRoundedRect(-plaqueW * 0.5, -plaqueH * 0.5, plaqueW, plaqueH, 10);
+        // Prix dans la cartouche basse du carré
+        const coinG = this.priceCoinGraphics;
+        coinG.clear();
+
+        if (maxed || cost === null) {
+            this.priceText.setText('MAXED');
+            this.priceText.setColor(BLOCK_THEME.maxedHex);
+            this.priceText.setX(0);
+        } else {
+            const costLabel = formatGold(cost);
+            this.priceText.setText(costLabel);
+            this.priceText.setColor(affordable ? BLOCK_THEME.affordableHex : BLOCK_THEME.lockedHex);
+
+            const coinR = 5.5;
+            const gap = 5;
+            const totalW = coinR * 2 + gap + this.priceText.width;
+            const coinX = -totalW * 0.5 + coinR;
+            const priceY = hh - 20.5;
+
+            coinG.fillStyle(0xb45309, 1).fillCircle(coinX + 0.8, priceY + 0.8, coinR);
+            coinG.fillStyle(0xfbbf24, 1).fillCircle(coinX, priceY, coinR);
+            coinG.lineStyle(1, 0xfef08a, 0.9).strokeCircle(coinX, priceY, coinR - 1.5);
+
+            this.priceText.setX(coinX + coinR + gap + this.priceText.width * 0.5);
+        }
 
         this.drawPod(currentGold);
     }
@@ -271,9 +372,9 @@ export class UpgradeBlock {
     }
 
     spawnFloatingLabel(text, color) {
-        const label = this.scene.add.text(this.cx, this.cy - 28, text, {
-            fontFamily: 'system-ui, -apple-system, sans-serif',
-            fontSize: '15px',
+        const label = this.scene.add.text(this.cx, this.cy - this.boxH * 0.5 - 42, text, {
+            fontFamily: UI_FONT,
+            fontSize: '14px',
             fontWeight: '900',
             color,
             stroke: '#0f172a',
@@ -283,7 +384,7 @@ export class UpgradeBlock {
 
         this.scene.tweens.add({
             targets: label,
-            y: label.y - 42,
+            y: label.y - 34,
             alpha: 0,
             duration: 850,
             ease: 'Cubic.easeOut',
@@ -300,7 +401,7 @@ export class UpgradeBlock {
 
         if (this.isMaxed()) {
             soundFX.playBump();
-            this.spawnFloatingLabel('ALREADY MAXED', '#c4b5fd');
+            this.spawnFloatingLabel('ALREADY MAXED', BLOCK_THEME.maxedHex);
             return false;
         }
 
@@ -313,7 +414,7 @@ export class UpgradeBlock {
                 speed: { min: 70, max: 190 },
                 scale: { start: 0.75, end: 0 },
                 alpha: { start: 1, end: 0 },
-                tint: [0xfef08a, this.def.accentColor, 0x34d399],
+                tint: [0xfef08a, BLOCK_THEME.frameColor, 0x34d399],
                 lifespan: 380,
                 quantity: 14,
                 emitting: false
@@ -321,13 +422,13 @@ export class UpgradeBlock {
             burst.explode(14);
             this.scene.time.delayedCall(420, () => burst.destroy());
 
-            this.spawnFloatingLabel(this.def.formatPurchase(nextLevel), '#34d399');
+            this.spawnFloatingLabel(this.def.formatPurchase(nextLevel), BLOCK_THEME.affordableHex);
             onPurchase(cost, nextLevel);
             return true;
         }
 
         soundFX.playBump();
-        this.spawnFloatingLabel(`Need ${cost} Gold`, '#fca5a5');
+        this.spawnFloatingLabel(`NEED ${cost} GOLD`, BLOCK_THEME.lockedHex);
         return false;
     }
 
