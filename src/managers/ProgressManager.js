@@ -1,5 +1,11 @@
 import { cgSDK } from '../sdk/crazygames.js';
-import { UPGRADE_DEFINITIONS } from '../entities/UpgradeBlock.js';
+import {
+    UPGRADE_DEFINITIONS,
+    getUpgradeMaxLevel,
+    getGoldPerRunValue,
+    getCloneCountValue,
+    getCloneMultiplierValue
+} from '../entities/UpgradeBlock.js';
 
 const PROGRESS_STORAGE_KEY = 'jumpfarm_progress_v3';
 const LEGACY_PROGRESS_KEY = 'jumpfarm_progress_v2';
@@ -8,6 +14,12 @@ const LEGACY_REPLAY_KEY = 'jumpfarm_replay_v2';
 const MUTE_STORAGE_KEY = 'jumpfarm_muted_v1';
 
 export const MAX_AVAILABLE_LEVEL = 2;
+
+function clampUpgradeLevel(upgradeId, level, levelId) {
+    const maxLv = getUpgradeMaxLevel(upgradeId, levelId);
+    const num = Math.max(0, Math.floor(Number(level) || 0));
+    return Number.isFinite(maxLv) ? Math.min(num, maxLv) : num;
+}
 
 function createEmptyLevelState() {
     return {
@@ -70,16 +82,23 @@ export class ProgressManager {
     get bestRunRecording() { return this.getBestRunRecording(1); }
 
     getGoldPerRun(levelId = 1) {
-        return 1 + this.getUpgradeLevel('gold_per_run', levelId);
+        const id = Number(levelId) || 1;
+        const lv = this.getUpgradeLevel('gold_per_run', id);
+        return getGoldPerRunValue(lv, id);
     }
 
     getCloneCount(levelId = 1) {
-        return 1 + this.getUpgradeLevel('clone_count', levelId);
+        const id = Number(levelId) || 1;
+        const lv = this.getUpgradeLevel('clone_count', id);
+        return getCloneCountValue(lv, id);
     }
 
     getCloneGoldPerRun(levelId = 1) {
-        const base = (1 + this.getUpgradeLevel('clone_gold', levelId)) * 0.1;
-        return Math.round(base * this.globalCloneGoldMultiplier * 100) / 100;
+        const id = Number(levelId) || 1;
+        const lv = this.getUpgradeLevel('clone_gold', id);
+        const runGold = this.getGoldPerRun(id);
+        const mult = getCloneMultiplierValue(lv, id);
+        return Math.round(runGold * mult * this.globalCloneGoldMultiplier * 100) / 100;
     }
 
     getBestTimeMs(levelId = 1) {
@@ -91,23 +110,26 @@ export class ProgressManager {
     }
 
     getUpgradeLevel(upgradeId, levelId = 1) {
+        const id = Number(levelId) || 1;
         const def = UPGRADE_DEFINITIONS[upgradeId];
         if (def && (def.scope === 'global' || def.scope === 'skill')) {
-            return this.globalUpgrades[upgradeId] || 0;
+            return clampUpgradeLevel(upgradeId, this.globalUpgrades[upgradeId] || 0, id);
         }
-        const lvlState = this.ensureLevelState(levelId);
-        return lvlState.upgrades[upgradeId] || 0;
+        const lvlState = this.ensureLevelState(id);
+        return clampUpgradeLevel(upgradeId, lvlState.upgrades[upgradeId] || 0, id);
     }
 
     applyUpgrade(upgradeId, cost, nextLevel, levelId = 1) {
+        const id = Number(levelId) || 1;
         this.gold = Math.max(0, Math.round((this.gold - cost) * 1000) / 1000);
         const def = UPGRADE_DEFINITIONS[upgradeId];
+        const clampedNext = clampUpgradeLevel(upgradeId, nextLevel, id);
 
         if (def && (def.scope === 'global' || def.scope === 'skill')) {
-            this.globalUpgrades[upgradeId] = nextLevel;
+            this.globalUpgrades[upgradeId] = clampedNext;
         } else {
-            const lvlState = this.ensureLevelState(levelId);
-            lvlState.upgrades[upgradeId] = nextLevel;
+            const lvlState = this.ensureLevelState(id);
+            lvlState.upgrades[upgradeId] = clampedNext;
         }
 
         this.save(false);
@@ -116,7 +138,7 @@ export class ProgressManager {
     snapshotLevelCloneTimers(levelId, activeClones) {
         const bestTimeMs = this.getBestTimeMs(levelId);
         const count = this.getCloneCount(levelId);
-        if (!bestTimeMs || bestTimeMs <= 0) {
+        if (!bestTimeMs || bestTimeMs <= 0 || count <= 0) {
             delete this.cloneTimersByLevel[levelId];
             return;
         }
@@ -137,7 +159,7 @@ export class ProgressManager {
     getLevelCloneTimers(levelId) {
         const bestTimeMs = this.getBestTimeMs(levelId);
         const count = this.getCloneCount(levelId);
-        if (!bestTimeMs || bestTimeMs <= 0) return [];
+        if (!bestTimeMs || bestTimeMs <= 0 || count <= 0) return [];
 
         const existing = this.cloneTimersByLevel[levelId];
         if (Array.isArray(existing) && existing.length === count) {
@@ -164,6 +186,8 @@ export class ProgressManager {
             }
 
             const timers = this.getLevelCloneTimers(id);
+            if (timers.length === 0) continue;
+
             const reward = this.getCloneGoldPerRun(id);
 
             for (let i = 0; i < timers.length; i++) {
@@ -235,7 +259,7 @@ export class ProgressManager {
                             Object.keys(savedLvl.upgrades).forEach((uKey) => {
                                 const val = Number(savedLvl.upgrades[uKey]);
                                 if (Number.isFinite(val) && val >= 0) {
-                                    target.upgrades[uKey] = Math.floor(val);
+                                    target.upgrades[uKey] = clampUpgradeLevel(uKey, val, id);
                                 }
                             });
                         }
@@ -263,13 +287,25 @@ export class ProgressManager {
                     }
                     const lvl1 = this.ensureLevelState(1);
                     if (Number.isFinite(legacy.goldUpgradeLevel)) {
-                        lvl1.upgrades.gold_per_run = Math.max(0, Math.floor(legacy.goldUpgradeLevel));
+                        lvl1.upgrades.gold_per_run = clampUpgradeLevel(
+                            'gold_per_run',
+                            legacy.goldUpgradeLevel,
+                            1
+                        );
                     }
                     if (Number.isFinite(legacy.cloneUpgradeLevel)) {
-                        lvl1.upgrades.clone_count = Math.max(0, Math.floor(legacy.cloneUpgradeLevel));
+                        lvl1.upgrades.clone_count = clampUpgradeLevel(
+                            'clone_count',
+                            legacy.cloneUpgradeLevel,
+                            1
+                        );
                     }
                     if (Number.isFinite(legacy.cloneGoldUpgradeLevel)) {
-                        lvl1.upgrades.clone_gold = Math.max(0, Math.floor(legacy.cloneGoldUpgradeLevel));
+                        lvl1.upgrades.clone_gold = clampUpgradeLevel(
+                            'clone_gold',
+                            legacy.cloneGoldUpgradeLevel,
+                            1
+                        );
                     }
                     if (Number.isFinite(legacy.bestTimeMs) && legacy.bestTimeMs > 0) {
                         lvl1.bestTimeMs = legacy.bestTimeMs;

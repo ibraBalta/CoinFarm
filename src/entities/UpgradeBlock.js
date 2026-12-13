@@ -17,6 +17,68 @@ const BLOCK_THEME = {
     maxedHex: '#c4b5fd'
 };
 
+export const LEVEL_UPGRADE_CONFIGS = {
+    1: {
+        maxLevel: 10,
+        minCost: 1,
+        maxCost: 3000,
+        goldMin: 2,
+        goldMax: 200,
+        goldCurveExp: 1,
+        clonesBase: 0,
+        clonesStep: 1,
+        cloneMultMin: 0.1,
+        cloneMultStep: 0.1
+    },
+    default: {
+        maxLevel: Infinity,
+        minCost: null,
+        maxCost: null,
+        goldMin: 1,
+        goldMax: null,
+        goldCurveExp: 1,
+        clonesBase: 1,
+        clonesStep: 1,
+        cloneMultMin: 0.1,
+        cloneMultStep: 0.1
+    }
+};
+
+export function getLevelUpgradeConfig(levelId = 1) {
+    const id = Number(levelId) || 1;
+    return LEVEL_UPGRADE_CONFIGS[id] || LEVEL_UPGRADE_CONFIGS.default;
+}
+
+export function getGoldPerRunValue(level, levelId = 1) {
+    const cfg = getLevelUpgradeConfig(levelId);
+    const maxLv = cfg.maxLevel;
+    const lv = Math.max(0, Number.isFinite(maxLv) ? Math.min(maxLv, level) : level);
+
+    if (Number.isFinite(maxLv) && cfg.goldMax !== null && cfg.goldMax !== undefined) {
+        if (lv === 0) return cfg.goldMin;
+        if (lv >= maxLv) return cfg.goldMax;
+        const t = Math.pow(lv / maxLv, cfg.goldCurveExp ?? 1);
+        return Math.round(cfg.goldMin * Math.pow(cfg.goldMax / cfg.goldMin, t));
+    }
+
+    return (cfg.goldMin ?? 1) + lv;
+}
+
+export function getCloneCountValue(level, levelId = 1) {
+    const cfg = getLevelUpgradeConfig(levelId);
+    const maxLv = cfg.maxLevel;
+    const lv = Math.max(0, Number.isFinite(maxLv) ? Math.min(maxLv, level) : level);
+    return Math.max(0, (cfg.clonesBase ?? 0) + lv * (cfg.clonesStep ?? 1));
+}
+
+export function getCloneMultiplierValue(level, levelId = 1) {
+    const cfg = getLevelUpgradeConfig(levelId);
+    const maxLv = cfg.maxLevel;
+    const lv = Math.max(0, Number.isFinite(maxLv) ? Math.min(maxLv, level) : level);
+    const raw = (cfg.cloneMultMin ?? 0.1) + lv * (cfg.cloneMultStep ?? 0.1);
+    return Math.round(raw * 100) / 100;
+}
+
 export const UPGRADE_DEFINITIONS = {
     gold_per_run: {
         title: 'GOLD / RUN',
@@ -24,8 +86,15 @@ export const UPGRADE_DEFINITIONS = {
         maxLevel: Infinity,
         baseCost: 3,
         growth: 1.75,
-        formatCenter: (level) => `+${1 + level} → +${2 + level}`,
-        formatPurchase: (nextLevel) => `+${1 + nextLevel} GOLD / RUN!`
+        getMaxLevelForLevel: (levelId) => getLevelUpgradeConfig(levelId).maxLevel,
+        formatCenter: (level, levelId = 1) => {
+            const maxLv = getUpgradeMaxLevel('gold_per_run', levelId);
+            const cur = getGoldPerRunValue(level, levelId);
+            if (level >= maxLv) return `+${cur}`;
+            const nxt = getGoldPerRunValue(level + 1, levelId);
+            return `+${cur} → +${nxt}`;
+        },
+        formatPurchase: (nextLevel, levelId = 1) => `+${getGoldPerRunValue(nextLevel, levelId)} GOLD / RUN!`
     },
     clone_count: {
         title: 'CLONES',
@@ -33,8 +102,15 @@ export const UPGRADE_DEFINITIONS = {
         maxLevel: Infinity,
         baseCost: 10,
         growth: 2.1,
-        formatCenter: (level) => `${1 + level} → ${2 + level}`,
-        formatPurchase: (nextLevel) => `${1 + nextLevel} CLONES!`
+        getMaxLevelForLevel: (levelId) => getLevelUpgradeConfig(levelId).maxLevel,
+        formatCenter: (level, levelId = 1) => {
+            const maxLv = getUpgradeMaxLevel('clone_count', levelId);
+            const cur = getCloneCountValue(level, levelId);
+            if (level >= maxLv) return `${cur}`;
+            const nxt = getCloneCountValue(level + 1, levelId);
+            return `${cur} → ${nxt}`;
+        },
+        formatPurchase: (nextLevel, levelId = 1) => `${getCloneCountValue(nextLevel, levelId)} CLONES!`
     },
     clone_gold: {
         title: 'CLONE GOLD',
@@ -42,12 +118,17 @@ export const UPGRADE_DEFINITIONS = {
         maxLevel: Infinity,
         baseCost: 2,
         growth: 1.75,
-        formatCenter: (level) => {
-            const cur = formatGold((1 + level) * 0.1);
-            const nxt = formatGold((2 + level) * 0.1);
-            return `+${cur} → +${nxt}`;
+        getMaxLevelForLevel: (levelId) => getLevelUpgradeConfig(levelId).maxLevel,
+        formatCenter: (level, levelId = 1) => {
+            const maxLv = getUpgradeMaxLevel('clone_gold', levelId);
+            const cur = formatGold(getCloneMultiplierValue(level, levelId));
+            if (level >= maxLv) return `${cur}x`;
+            const nxt = formatGold(getCloneMultiplierValue(level + 1, levelId));
+            return `${cur}x → ${nxt}x`;
         },
-        formatPurchase: (nextLevel) => `+${formatGold((1 + nextLevel) * 0.1)} CLONE GOLD!`
+        formatPurchase: (nextLevel, levelId = 1) => (
+            `${formatGold(getCloneMultiplierValue(nextLevel, levelId))}x CLONE MULT!`
+        )
     },
     clone_gold_global_50: {
         title: 'CLONE BONUS',
@@ -55,6 +136,7 @@ export const UPGRADE_DEFINITIONS = {
         maxLevel: 1,
         baseCost: 15,
         growth: 1,
+        getMaxLevelForLevel: () => 1,
         formatCenter: (level) => (level >= 1 ? '+50%' : '×1.5'),
         formatPurchase: () => '+50% CLONE GOLD!'
     },
@@ -64,14 +146,43 @@ export const UPGRADE_DEFINITIONS = {
         maxLevel: 1,
         baseCost: 12,
         growth: 1,
+        getMaxLevelForLevel: () => 1,
         formatCenter: (level) => (level >= 1 ? 'ACTIVE' : 'UNLOCK'),
         formatPurchase: () => 'DASH UNLOCKED!'
     }
 };
 
-export function getUpgradeCost(id, level) {
+export function getUpgradeMaxLevel(id, levelId = 1) {
     const def = UPGRADE_DEFINITIONS[id] || UPGRADE_DEFINITIONS.gold_per_run;
-    if (level >= def.maxLevel) return null;
+    if (typeof def.getMaxLevelForLevel === 'function') {
+        return def.getMaxLevelForLevel(levelId);
+    }
+    return def.maxLevel;
+}
+
+export function getUpgradeCost(id, level, levelId = 1) {
+    const def = UPGRADE_DEFINITIONS[id] || UPGRADE_DEFINITIONS.gold_per_run;
+    const maxLv = getUpgradeMaxLevel(id, levelId);
+    if (level >= maxLv) return null;
+
+    if (def.scope === 'level') {
+        const cfg = getLevelUpgradeConfig(levelId);
+        if (
+            Number.isFinite(maxLv) &&
+            cfg.minCost !== null &&
+            cfg.minCost !== undefined &&
+            cfg.maxCost !== null &&
+            cfg.maxCost !== undefined
+        ) {
+            if (maxLv <= 1) return cfg.minCost;
+            if (level <= 0) return cfg.minCost;
+            if (level >= maxLv - 1) return cfg.maxCost;
+            const t = level / (maxLv - 1);
+            const raw = cfg.minCost * Math.pow(cfg.maxCost / cfg.minCost, t);
+            return Math.min(cfg.maxCost, Math.max(cfg.minCost, Math.round(raw)));
+        }
+    }
+
     return Math.round(def.baseCost * Math.pow(def.growth, level));
 }
 
@@ -95,12 +206,10 @@ export class UpgradeBlock {
 
         this.root = scene.add.container(cx, cy).setDepth(7);
 
-        // Rails discrets reliant le bloc au plafond du hub
         this.mountGraphics = scene.add.graphics();
         this.root.add(this.mountGraphics);
         this.drawCeilingMounts();
 
-        // Conteneur principal animé lors du choc par le dessous (bloc + panneau attaché)
         this.bumpContainer = scene.add.container(0, 0);
         this.root.add(this.bumpContainer);
 
@@ -111,7 +220,6 @@ export class UpgradeBlock {
 
         const hh = this.boxH * 0.5;
 
-        // Texte du panneau supérieur attaché au bloc (ex: GOLD / RUN, DASH SKILL)
         this.signY = -hh - 17;
         this.titleText = scene.add.text(0, this.signY, this.def.title, {
             fontFamily: UI_FONT,
@@ -121,7 +229,6 @@ export class UpgradeBlock {
             resolution: TEXT_RESOLUTION
         }).setOrigin(0.5);
 
-        // Niveau d'upgrade dans le bandeau haut du carré
         this.levelText = scene.add.text(0, -hh + 12, '', {
             fontFamily: UI_FONT,
             fontSize: '10px',
@@ -130,7 +237,6 @@ export class UpgradeBlock {
             resolution: TEXT_RESOLUTION
         }).setOrigin(0.5);
 
-        // Valeur de progression au centre du carré (+6 -> +7) à la place des logos
         this.valueText = scene.add.text(0, -4, '', {
             fontFamily: UI_FONT,
             fontSize: '18px',
@@ -139,7 +245,6 @@ export class UpgradeBlock {
             resolution: TEXT_RESOLUTION
         }).setOrigin(0.5);
 
-        // Prix affiché dans la cartouche basse du carré
         this.priceText = scene.add.text(0, hh - 20, '', {
             fontFamily: UI_FONT,
             fontSize: '12px',
@@ -191,12 +296,16 @@ export class UpgradeBlock {
         }
     }
 
+    getMaxLevel() {
+        return getUpgradeMaxLevel(this.upgradeId, this.levelId);
+    }
+
     getCost() {
-        return getUpgradeCost(this.upgradeId, this.level);
+        return getUpgradeCost(this.upgradeId, this.level, this.levelId);
     }
 
     isMaxed() {
-        return this.level >= this.def.maxLevel;
+        return this.level >= this.getMaxLevel();
     }
 
     drawPod(currentGold) {
@@ -208,7 +317,6 @@ export class UpgradeBlock {
         const maxed = this.isMaxed();
         const affordable = !maxed && cost !== null && currentGold >= cost;
 
-        // Halo périphérique uniforme
         const glow = this.glowRing;
         glow.clear();
         glow.lineStyle(2.5, BLOCK_THEME.frameColor, affordable ? 0.8 : 0.28);
@@ -217,13 +325,11 @@ export class UpgradeBlock {
         const g = this.podGraphics;
         g.clear();
 
-        // --- 1. PANNEAU SUPÉRIEUR ATTACHÉ AU BLOC ---
         const signW = Math.max(w + 8, Math.ceil(this.titleText.width) + 22);
         const signH = 26;
         const signTop = -hh - 30;
         const signBottom = signTop + signH;
 
-        // Pattes de fixation métalliques soudées entre le panneau et le haut du bloc
         g.fillStyle(BLOCK_THEME.bracketColor, 1)
             .fillRect(-26, signBottom - 1, 7, 7)
             .fillRect(19, signBottom - 1, 7, 7);
@@ -231,29 +337,23 @@ export class UpgradeBlock {
             .strokeRect(-26, signBottom - 1, 7, 7)
             .strokeRect(19, signBottom - 1, 7, 7);
 
-        // Ombre et plaque du panneau attaché
         g.fillStyle(0x020617, 0.45).fillRoundedRect(-signW * 0.5 + 3, signTop + 4, signW, signH, 8);
         g.fillStyle(BLOCK_THEME.bodyColor, 0.98).fillRoundedRect(-signW * 0.5, signTop, signW, signH, 8);
         g.fillStyle(BLOCK_THEME.headerColor, 0.9).fillRoundedRect(-signW * 0.5 + 3, signTop + 3, signW - 6, signH - 6, 5);
         g.lineStyle(2, BLOCK_THEME.frameColor, 0.95).strokeRoundedRect(-signW * 0.5, signTop, signW, signH, 8);
 
-        // Rivets dorés aux coins du panneau
         g.fillStyle(BLOCK_THEME.frameColor, 0.9)
             .fillCircle(-signW * 0.5 + 6, signTop + signH * 0.5, 1.8)
             .fillCircle(signW * 0.5 - 6, signTop + signH * 0.5, 1.8);
 
-        // --- 2. CORPS DU CARRÉ D'UPGRADE ---
         g.fillStyle(0x020617, 0.48).fillRoundedRect(-hw + 4, -hh + 6, w, h, 13);
 
-        // Fixations latérales uniformes
         g.fillStyle(BLOCK_THEME.bracketColor, 1)
             .fillRoundedRect(-hw - 3, -hh + 18, 5, h - 38, 2.5)
             .fillRoundedRect(hw - 2, -hh + 18, 5, h - 38, 2.5);
 
-        // Châssis principal
         g.fillStyle(BLOCK_THEME.bodyColor, 0.98).fillRoundedRect(-hw, -hh, w, h, 13);
 
-        // Bandeau haut interne (Niveau d'upgrade)
         const headerH = 20;
         g.fillStyle(BLOCK_THEME.headerColor, 1)
             .fillRoundedRect(-hw + 3, -hh + 3, w - 6, headerH, { tl: 10, tr: 10, bl: 3, br: 3 });
@@ -263,7 +363,6 @@ export class UpgradeBlock {
             .lineTo(hw - 6, -hh + 3 + headerH)
             .strokePath();
 
-        // Écran central affichant "+6 -> +7"
         const screenTop = -hh + 26;
         const screenH = h - 61;
         g.fillStyle(BLOCK_THEME.screenColor, 0.98)
@@ -271,7 +370,6 @@ export class UpgradeBlock {
         g.lineStyle(1.4, BLOCK_THEME.frameColor, 0.55)
             .strokeRoundedRect(-hw + 8, screenTop, w - 16, screenH, 7);
 
-        // Reflet diagonal discret sur l'écran
         g.fillStyle(0xffffff, 0.035)
             .beginPath()
             .moveTo(-hw + 10, screenTop + 2)
@@ -281,7 +379,6 @@ export class UpgradeBlock {
             .closePath()
             .fillPath();
 
-        // Cartouche basse pour le prix
         const priceBoxTop = hh - 31;
         const priceBoxH = 21;
         g.fillStyle(BLOCK_THEME.headerColor, 1)
@@ -289,11 +386,9 @@ export class UpgradeBlock {
         g.lineStyle(1.2, BLOCK_THEME.frameColor, 0.45)
             .strokeRoundedRect(-hw + 8, priceBoxTop, w - 16, priceBoxH, 6);
 
-        // Bordure extérieure dorée uniforme
         g.lineStyle(2.4, BLOCK_THEME.frameColor, 0.95)
             .strokeRoundedRect(-hw, -hh, w, h, 13);
 
-        // Plaque d'impact inférieure (bumper)
         const pad = this.bumperPad;
         pad.clear();
         pad.fillStyle(BLOCK_THEME.frameColor, 1)
@@ -303,26 +398,26 @@ export class UpgradeBlock {
     }
 
     refreshInfo(level, currentGold) {
-        this.level = level;
+        const maxLv = this.getMaxLevel();
+        this.level = Number.isFinite(maxLv) ? Math.min(level, maxLv) : level;
         const cost = this.getCost();
         const maxed = this.isMaxed();
         const affordable = !maxed && cost !== null && currentGold >= cost;
         const hh = this.boxH * 0.5;
 
-        // Titre dans le panneau supérieur attaché
         this.titleText.setText(this.def.title);
         this.titleText.setColor(BLOCK_THEME.textHex);
 
-        // Niveau d'upgrade seul
-        if (this.def.maxLevel === 1) {
+        if (maxLv === 1) {
             this.levelText.setText(maxed ? 'MAXED' : 'SKILL');
+        } else if (Number.isFinite(maxLv)) {
+            this.levelText.setText(`LV. ${this.level}/${maxLv}`);
         } else {
-            this.levelText.setText(`LV. ${level}`);
+            this.levelText.setText(`LV. ${this.level}`);
         }
         this.levelText.setColor(BLOCK_THEME.subTextHex);
 
-        // Progression chiffrée au centre (+6 -> +7) à la place des logos
-        this.valueText.setText(this.def.formatCenter(level));
+        this.valueText.setText(this.def.formatCenter(this.level, this.levelId));
         this.valueText.setColor(BLOCK_THEME.textHex);
         this.valueText.setScale(1);
         const maxInnerW = this.boxW - 24;
@@ -330,7 +425,6 @@ export class UpgradeBlock {
             this.valueText.setScale(maxInnerW / this.valueText.width);
         }
 
-        // Prix dans la cartouche basse du carré
         const coinG = this.priceCoinGraphics;
         coinG.clear();
 
@@ -422,7 +516,10 @@ export class UpgradeBlock {
             burst.explode(14);
             this.scene.time.delayedCall(420, () => burst.destroy());
 
-            this.spawnFloatingLabel(this.def.formatPurchase(nextLevel), BLOCK_THEME.affordableHex);
+            this.spawnFloatingLabel(
+                this.def.formatPurchase(nextLevel, this.levelId),
+                BLOCK_THEME.affordableHex
+            );
             onPurchase(cost, nextLevel);
             return true;
         }

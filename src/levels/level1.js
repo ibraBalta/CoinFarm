@@ -2,25 +2,25 @@ import { createLevelWithHub, HUB_WIDTH, DEFAULT_ELEVATOR_ZONE } from './hubGener
 
 export const LEVEL_CUSTOM = {
     id: 1,
-    name: 'Velvet Stage',
+    name: 'Custom Stage',
     worldWidth: 1280,
     worldHeight: 720,
     theme: {
-        skyTop: 0x3b0712,
-        skyMid: 0x7c1618,
-        skyBottom: 0xc2410c,
-        spotlight: 0xfbbf24,
-        floorTop: 0xc08552,
-        floorTrim: 0xe6b88a,
-        floorBody: 0x9c6234
+        skyTop: 3868434,
+        skyMid: 8132120,
+        skyBottom: 12730636,
+        spotlight: 16498468,
+        floorTop: 12617042,
+        floorTrim: 15120522,
+        floorBody: 10248756
     },
     spawn: {
-        x: 140,
-        y: 530
+        x: 50,
+        y: 580
     },
     goal: {
-        x: 160,
-        y: 200
+        x: 130,
+        y: 160
     },
     upgrades: [
         { id: 'gold_per_run' },
@@ -30,17 +30,26 @@ export const LEVEL_CUSTOM = {
     globalUpgrades: [],
     platforms: [
         {
-            x: 680,
-            y: 360,
+            x: 380,
+            y: 357,
             width: 70,
             height: 28,
             type: 'spikes',
             angle: 0,
-            z: -4
+            z: -8
         },
         {
-            x: 70,
-            y: 530,
+            x: 0,
+            y: 580,
+            width: 220,
+            height: 36,
+            type: 'block',
+            angle: 0,
+            z: 0
+        },
+        {
+            x: 410,
+            y: 580,
             width: 180,
             height: 36,
             type: 'block',
@@ -48,8 +57,8 @@ export const LEVEL_CUSTOM = {
             z: 0
         },
         {
-            x: 380,
-            y: 460,
+            x: 590,
+            y: 480,
             width: 180,
             height: 36,
             type: 'block',
@@ -57,7 +66,7 @@ export const LEVEL_CUSTOM = {
             z: 0
         },
         {
-            x: 630,
+            x: 370,
             y: 380,
             width: 180,
             height: 36,
@@ -66,10 +75,10 @@ export const LEVEL_CUSTOM = {
             z: 0
         },
         {
-            x: 330,
-            y: 272,
+            x: 160,
+            y: 300,
             width: 180,
-            height: 12,
+            height: 36,
             type: 'block',
             angle: 0,
             z: 0
