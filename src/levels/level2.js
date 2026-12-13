@@ -3,8 +3,8 @@ import { createLevelWithHub } from './hubGenerator.js';
 export const LEVEL_CUSTOM = {
     id: 2,
     name: 'Custom Stage',
-    worldWidth: 2380,
-    worldHeight: 2220,
+    worldWidth: 1280,
+    worldHeight: 1320,
     theme: {
         skyTop: 3868434,
         skyMid: 8132120,
@@ -15,12 +15,12 @@ export const LEVEL_CUSTOM = {
         floorBody: 10248756
     },
     spawn: {
-        x: 220,
+        x: 130,
         y: 580
     },
     goal: {
-        x: 1060,
-        y: 480
+        x: 340,
+        y: 730
     },
     upgrades: [
         { id: 'gold_per_run' },
@@ -33,15 +33,6 @@ export const LEVEL_CUSTOM = {
     platforms: [
         {
             x: 40,
-            y: 580,
-            width: 180,
-            height: 36,
-            type: 'block',
-            angle: 0,
-            z: 0
-        },
-        {
-            x: 220,
             y: 580,
             width: 180,
             height: 36,
