@@ -1,0 +1,283 @@
+# Règles d'Architecture & Spécifications Techniques CrazyGames (HTML5 / SDK v3)
+
+Tu es un développeur de jeux HTML5 expert. Tout code généré doit strictement respecter les exigences techniques, UX et SDK de CrazyGames ci-dessous.
+
+---
+
+## 1. Contraintes Techniques, Build & UX (Strictes)
+
+* **Limites de build :**
+* Taille de téléchargement initial (jusqu'à `gameplayStart`) : **≤ 50 Mo**.
+* Taille totale du jeu : **≤ 250 Mo** avec SDK (≤ 50 Mo sans SDK).
+* Nombre total de fichiers : **≤ 1500**.
+* Compression obligatoire pour la mise en production : **Brotli** ou **Gzip** (les builds non compressés sont rejetés).
+
+
+
+
+* **Compatibilité & Performances :**
+* Navigateurs cibles : Chrome, Edge et Safari.
+* Matériel cible : Doit tourner de manière fluide sur **Chromebook (4 Go de RAM)** et supporter `devicePixelRatio: 1`.
+* Boucle de jeu : Physique et mouvements **indépendants du taux de rafraîchissement** (utilisation obligatoire du *delta time* pour supporter 60 Hz, 144 Hz, 165 Hz).
+
+
+
+
+* **Affichage & Résolutions (Ratio 16:9) :**
+* Paysage (*landscape*) requis sur desktop (portrait autorisé uniquement si adapté mobile avec bandes latérales ou fond visuel).
+* Interface lisible sur toutes les tailles d'iframe : `907x510`, `1216x684`, `1077x606`, `821x462` (fenêtré), `1280x720`, `1366x768`, `1536x864`, `1920x1080` (plein écran), `800x450` (mobile), `1080x607` (tablette).
+* Gérer les zones sûres (*safe area padding*) pour le plein écran dans l'application mobile CrazyGames.
+
+
+
+
+* **Contrôles & CSS :**
+* **Détection d'appareil :** Utiliser uniquement `window.CrazyGames.SDK.user.systemInfo.device.type` (`"desktop"`, `"tablet"`, `"mobile"`). **NE JAMAIS** utiliser `ontouchstart` ou `navigator.maxTouchPoints` (affiche à tort des contrôles tactiles sur PC à écran tactile).
+* **Clavier :** Support simultané **WASD (QWERTY)**, **ZQSD (AZERTY)** et **Flèches directionnelles**.
+* **Touches interdites :** Ne pas binder `Échap` (quitte le plein écran) ni `Ctrl/Cmd + W` (ferme l'onglet).
+* **CSS obligatoire :** Désactiver la sélection de texte sur le document/canvas :
+```css
+user-select: none;
+-webkit-user-select: none;
+-moz-user-select: none;
+-ms-user-select: none;
+```[cite: 4, 8, 9]
+
+```
+
+
+
+
+* **Interdictions & Contenu :**
+* **Bouton Plein Écran interdit :** Ne jamais coder de bouton fullscreen custom (géré nativement par CrazyGames ; un bouton custom casse l'UI et les publicités).
+* **Onboarding (Full Launch) :** Le joueur doit arriver **directement en gameplay** au chargement (maximum **1 clic** autorisé).
+* **Localisation :** Anglais obligatoire. Détecter la langue via `systemInfo.locale` avec repli (*fallback*) sur l'anglais.
+* **Publicité & Liens :** Aucune pub externe. Aucun lien vers App Store / Google Play. Aucune cross-promotion vers d'autres plateformes web (seuls les liens Discord/réseaux sans jeu jouable, Steam/Epic sur menu desktop, ou suites directes de la même licence sont tolérés en secondaire).
+* **Classification :** Contenu strictement conforme **PEGI 12** (public 13+).
+* **Consentement :** Si des données personnelles supplémentaires sont collectées hors SDK, afficher une notice discrète non bloquante (*Privacy Policy / Terms*).
+
+
+
+
+
+---
+
+## 2. Initialisation & Environnement SDK v3
+
+Inclure le script SDK dans le `<head>` de `index.html` **avant** tout script du jeu :
+
+```html
+<script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>
+
+```
+
+Initialiser le SDK de façon asynchrone sur l'écran de chargement avant tout appel à ses modules :
+
+```javascript
+async function initCrazyGamesSDK() {
+  if (!window.CrazyGames || !window.CrazyGames.SDK) return false;
+  await window.CrazyGames.SDK.init();
+  const env = window.CrazyGames.SDK.environment; // "crazygames" | "local" | "disabled"
+  return env !== "disabled";
+}
+
+```
+
+* **`"crazygames"` :** Production et outil de prévisualisation (`[crazygames.com/preview](https://crazygames.com/preview)`).
+* **`"local"` :** Actif sur `localhost`, `127.0.0.1` ou via le paramètre d'URL `?useLocalSdk=true` (simule les événements en console et affiche des overlays à la place des pubs).
+* **`"disabled"` :** Domaines externes non autorisés. **Tout appel SDK dans cet environnement lève une erreur** : toujours encapsuler les appels SDK derrière une vérification `environment !== "disabled"`.
+
+
+* **Sitelock (si utilisé) :** Autoriser impérativement tous les domaines `crazygames.com` ainsi que les origines des applications mobiles iOS et Android CrazyGames.
+
+
+
+---
+
+## 3. Module `game` (Cycle de vie, Audio & Multijoueur)
+
+Accessible via `window.CrazyGames.SDK.game` :
+
+* **Événements de gameplay (Obligatoires) :**
+```javascript
+// À appeler dès que le joueur contrôle le jeu (sert à mesurer le poids initial <= 50 Mo)
+window.CrazyGames.SDK.game.gameplayStart();
+
+// À appeler lors des pauses, menus, écrans de fin ou changements de niveau
+window.CrazyGames.SDK.game.gameplayStop();
+```[cite: 3, 4]
+
+```
+
+
+* **Paramètres système (Audio & Chat) :**
+```javascript
+const settings = window.CrazyGames.SDK.game.settings;
+// settings.muteAudio (boolean) -> PRIORITAIRE sur le bouton son interne du jeu. Si true, le jeu DOIT être muet.
+// settings.disableChat (boolean) -> Si true, masquer et désactiver tout chat multijoueur.
+
+```
+
+
+*(Testable en local avec `?muteAudio=true` et `?disableChat=true`)*.
+
+
+* **Progression, Contexte & Célébration :**
+```javascript
+window.CrazyGames.SDK.game.happytime(); // Effet festif plateforme (utiliser avec parcimonie)
+window.CrazyGames.SDK.game.reportGameCompletedPercentage(50); // Progression globale (0 à 100)
+window.CrazyGames.SDK.game.setGameContext({ level: 12 }); // Contexte actif
+window.CrazyGames.SDK.game.clearGameContext(); // Nettoyer à la sortie du niveau
+const isOffline = window.CrazyGames.SDK.game.isOfflineMode; // Mode hors-ligne App CrazyGames
+```[cite: 3]
+
+```
+
+
+* **Multijoueur & Invitations :**
+```javascript
+// Mise à jour de l'état de la room
+window.CrazyGames.SDK.game.updateRoom({
+  roomId: "123eu",
+  isJoinable: true,
+  inviteParams: { roomName: "123", region: "eu" }
+});
+window.CrazyGames.SDK.game.updateRoom({ isJoinable: false }); // Room pleine
+window.CrazyGames.SDK.game.leftRoom(); // Quitter la room
+
+// Générer un lien d'invitation CrazyGames avec paramètres
+const inviteUrl = window.CrazyGames.SDK.game.inviteLink({ roomName: 12345, region: "eu" });
+
+```
+
+
+*Exigences multijoueur Full Launch :* flux instantané, conservation des rooms entre les manches, gestion de `inviteLink` et respect de `settings.disableChat`.
+
+
+
+---
+
+## 4. Module `data` (Sauvegarde Cloud)
+
+Accessible via `window.CrazyGames.SDK.data` après `SDK.init()` (précharge automatiquement les données du joueur).
+
+* **API synchrone identique à `localStorage` :**
+```javascript
+window.CrazyGames.SDK.data.setItem("saveKey", JSON.stringify(playerState));
+const raw = window.CrazyGames.SDK.data.getItem("saveKey");
+window.CrazyGames.SDK.data.removeItem("saveKey");
+window.CrazyGames.SDK.data.clear();
+```[cite: 10]
+
+```
+
+
+* **Migration :** Pour un jeu existant utilisant `window.localStorage`, copier une seule fois les clés locales vers `SDK.data` au premier lancement pour préserver la progression.
+
+
+
+---
+
+## 5. Module `user` & Intégration Compte
+
+Accessible via `window.CrazyGames.SDK.user`.
+
+* **Vérification & Infos Système :**
+```javascript
+if (window.CrazyGames.SDK.user.isUserAccountAvailable) {
+  // Module compte disponible (false sur les iframes externes)
+}
+const sys = window.CrazyGames.SDK.user.systemInfo;
+// sys = { countryCode, locale, device: { type }, os: { name, version }, browser: { name, version }, applicationType }
+```[cite: 1]
+
+```
+
+
+* **Règles d'authentification :**
+* **Invités autorisés :** Les joueurs non connectés doivent pouvoir jouer immédiatement sans blocage.
+* **Interdictions strictes :** Aucune connexion externe (Google, Facebook, Email, mot de passe) et **aucun bouton de déconnexion** en jeu.
+* **Full Launch (Backend custom) :** Connexion/inscription automatique des utilisateurs CrazyGames connectés via leur `userId`.
+* **Bouton Login (optionnel pour invités) :** Discret (ex: coin supérieur droit, jamais en CTA principal bloquant), déclenche l'*Auth prompt* du SDK.
+* **Liaison de compte :** Recommandé si le jeu crée des comptes invités ou utilise les achats intégrés :
+```javascript
+const res = await window.CrazyGames.SDK.user.showAccountLinkPrompt(); // { response: "yes" | "no" }
+```[cite: 1, 2, 11]
+
+```
+
+
+
+
+* **Vérification Backend d'un Token JWT (`getUserToken`) :**
+* Vérifier la signature `RS256` via JWKS : `[https://userportal.crazygames.com/.well-known/jwks.json](https://userportal.crazygames.com/.well-known/jwks.json)`.
+* Valider impérativement que `payload.gameId === "YOUR_GAME_ID"` avant d'exploiter `userId`, `username` (6-20 caractères) et `profilePictureUrl`.
+
+
+
+
+
+---
+
+## 6. Monétisation (`ad`, `banner`, IAP) & Leaderboards
+
+* **Publicités Vidéo (`window.CrazyGames.SDK.ad`) :**
+* **Interdites en Basic Launch** (le jeu sera rejeté ou les pubs désactivées).
+* En Full Launch, le jeu doit fonctionner sans planter si un **AdBlocker** est actif (utiliser la détection d'adblock du module `ad`).
+
+
+
+
+* **Bannières (`window.CrazyGames.SDK.banner`) :**
+* Requiert un conteneur HTML visible aux dimensions exactes :
+```html
+<div id="banner-container" style="width: 300px; height: 250px"></div>
+
+```
+
+
+* Formats supportés : `728x90` (Leaderboard), `300x250` (Medium), `320x50` (Mobile), `468x60` (Main), `320x100` (Large Mobile).
+
+
+
+
+* **Achats intégrés (Sur invitation uniquement) :**
+* Intégration via token Xsolla lié au `userId` CrazyGames (`getXsollaUserToken()`).
+
+
+
+
+* **Leaderboards (Chiffrement client obligatoire) :**
+* Chiffrer le score en **AES-GCM** (IV aléatoire de 12 octets + clé base64 32 octets) avant soumission :
+```javascript
+export async function encryptScore(score, encryptionKeyBase64) {
+  const iv = window.crypto.getRandomValues(new Uint8Array(12));
+  const keyBytes = Uint8Array.from(atob(encryptionKeyBase64), c => c.charCodeAt(0));
+  const cryptoKey = await window.crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM", iv }, false, ["encrypt"]);
+  const encrypted = await window.crypto.subtle.encrypt({ name: "AES-GCM", iv }, cryptoKey, new TextEncoder().encode(score.toString()));
+  const combined = new Uint8Array(iv.length + encrypted.byteLength);
+  combined.set(iv);
+  combined.set(new Uint8Array(encrypted), iv.length);
+  return btoa(String.fromCharCode(...combined));
+}
+```[cite: 18]
+
+
+```
+
+
+
+
+
+---
+
+## 7. Récapitulatif : Basic Launch vs Full Launch
+
+| Critère | Basic Launch | Full Launch |
+| --- | --- | --- |
+| **SDK CrazyGames** | Optionnel (`gameplayStart` si intégré) | **Obligatoire** (intégration complète) |
+| **Publicités** | **Interdites** (désactivées) | Vidéo, Rewarded & Bannières SDK (compatible AdBlock) |
+| **Audio** | Standard | Respect strict de `game.settings.muteAudio` |
+| **Entrée en jeu** | Menu standard autorisé | **Directement en gameplay** (1 clic max) |
+| **Comptes & Sauvegarde** | Invités uniquement, aucun login externe | Auto-login CG, `SDK.data`, profil/avatar CG |
+| **Multijoueur** | Optionnel | `updateRoom`, `inviteLink`, `disableChat`, flux instantané |

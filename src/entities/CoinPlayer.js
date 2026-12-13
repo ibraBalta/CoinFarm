@@ -325,7 +325,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         return { nx, ny, penetration, contactWorldY };
     }
 
-    update(dtMs, input, platforms = [], worldWidth = 1280, onSpikeHit = null) {
+    update(dtMs, input, platforms = [], worldWidth = 1280, onSpikeHit = null, onBlockHitFromBelow = null) {
         const totalDt = dtMs / 1000;
         this.trampolineCooldownMs = Math.max(0, this.trampolineCooldownMs - dtMs);
 
@@ -348,7 +348,16 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         let referenceSpeed = this.config.moveSpeed;
 
         for (let step = 0; step < steps; step++) {
-            referenceSpeed = this.stepPhysics(subDt, subDtMs, moveDir, input, platforms, worldWidth, onSpikeHit);
+            referenceSpeed = this.stepPhysics(
+                subDt,
+                subDtMs,
+                moveDir,
+                input,
+                platforms,
+                worldWidth,
+                onSpikeHit,
+                onBlockHitFromBelow
+            );
         }
 
         this.syncArcadeBody();
@@ -356,7 +365,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         this.updateGroundShadow(platforms);
     }
 
-    stepPhysics(dt, dtMs, moveDir, input, platforms, worldWidth, onSpikeHit) {
+    stepPhysics(dt, dtMs, moveDir, input, platforms, worldWidth, onSpikeHit, onBlockHitFromBelow = null) {
         const prevGrounded = this.isGrounded;
         const prevSteepSliding = this.isSteepSliding;
         let referenceSpeed = this.config.moveSpeed;
@@ -505,7 +514,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         }
 
         // 4. Résolution des collisions exactes (Capsule vs OBB)
-        this.resolveCollisions(platforms, onSpikeHit);
+        this.resolveCollisions(platforms, onSpikeHit, onBlockHitFromBelow);
 
         // 5. Détection symétrique des contacts périphériques sur les 4 faces
         this.detectSurfaceContacts(platforms, moveDir);
@@ -626,7 +635,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         }
     }
 
-    resolveCollisions(platforms, onSpikeHit) {
+    resolveCollisions(platforms, onSpikeHit, onBlockHitFromBelow = null) {
         this.isGrounded = false;
         this.isSteepSliding = false;
 
@@ -710,6 +719,9 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
                         this.currentPlatform = p;
                     }
                 } else {
+                    if (ny > 0.55 && this.vy < 0 && onBlockHitFromBelow) {
+                        onBlockHitFromBelow(p);
+                    }
                     const vn = this.vx * nx + this.vy * ny;
                     if (vn < 0) {
                         this.vx -= vn * nx;

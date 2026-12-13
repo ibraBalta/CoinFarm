@@ -1,8 +1,10 @@
 import Phaser from 'phaser';
 
 export class LevelEditor {
-    constructor(scene) {
+    constructor(scene, options = {}) {
         this.scene = scene;
+        this.showLauncher = options.showLauncher !== false;
+        this.onQuitCallback = options.onQuit || null;
         this.isEditorActive = false;
         this.isMinimized = false;
         this.isTesting = false;
@@ -19,7 +21,9 @@ export class LevelEditor {
         this.overlayGraphics = scene.add.graphics();
         this.overlayGraphics.setDepth(120);
 
-        this.createLauncherButton();
+        if (this.showLauncher) {
+            this.createLauncherButton();
+        }
         this.createHorizontalBar();
         this.bindCanvasEvents();
     }
@@ -72,7 +76,9 @@ export class LevelEditor {
             border: '1px solid rgba(251, 191, 36, 0.5)',
             borderRadius: '8px',
             boxShadow: '0 6px 18px rgba(0, 0, 0, 0.45)',
-            cursor: 'pointer'
+            cursor: 'pointer',
+            userSelect: 'none',
+            WebkitUserSelect: 'none'
         });
 
         this.launcherBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -103,8 +109,8 @@ export class LevelEditor {
             borderRadius: '10px',
             boxShadow: '0 10px 30px rgba(0, 0, 0, 0.6)',
             backdropFilter: 'blur(6px)',
-            userSelect: 'text',
-            WebkitUserSelect: 'text'
+            userSelect: 'none',
+            WebkitUserSelect: 'none'
         });
 
         ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'click', 'wheel'].forEach((evt) => {
@@ -137,7 +143,7 @@ export class LevelEditor {
         </div>
 
         <div style="display:flex;align-items:center;gap:6px;">
-          <span style="font-size:11px;color:#94a3b8;">Glisser = Déplacer • Molette = Pivoter • Clic droit = Caméra</span>
+          <span style="font-size:11px;color:#94a3b8;">Glisser = Déplacer • Flèches = 1px • Molette = Pivoter • Clic droit = Caméra</span>
           <button id="le-export-btn" style="padding:5px 10px;border:none;border-radius:6px;background:#d97706;color:#fff;font-weight:700;cursor:pointer;">📋 Copier JS</button>
           <button id="le-import-btn" style="padding:5px 9px;border:1px solid #475569;border-radius:6px;background:#0f172a;color:#cbd5e1;font-weight:600;cursor:pointer;">📥 Importer</button>
           <button id="le-min-btn" style="padding:5px 10px;border:1px solid #fbbf24;border-radius:6px;background:#0f172a;color:#fbbf24;font-weight:700;cursor:pointer;">▾ Réduire</button>
@@ -164,14 +170,20 @@ export class LevelEditor {
           <div id="le-sel-controls" style="display:none;align-items:center;gap:8px;flex-wrap:wrap;">
             <span id="le-sel-label" style="font-weight:700;color:#fbbf24;font-size:11px;">BLOC</span>
 
-            <label style="font-size:11px;color:#94a3b8;">X:<input id="le-in-x" type="number" step="10" style="width:54px;margin-left:3px;background:#0f172a;border:1px solid #475569;color:#fff;padding:2px 4px;border-radius:4px;"/></label>
-            <label style="font-size:11px;color:#94a3b8;">Y:<input id="le-in-y" type="number" step="10" style="width:54px;margin-left:3px;background:#0f172a;border:1px solid #475569;color:#fff;padding:2px 4px;border-radius:4px;"/></label>
+            <label style="font-size:11px;color:#94a3b8;">X:<input id="le-in-x" type="number" step="1" style="width:54px;margin-left:3px;background:#0f172a;border:1px solid #475569;color:#fff;padding:2px 4px;border-radius:4px;"/></label>
+            <label style="font-size:11px;color:#94a3b8;">Y:<input id="le-in-y" type="number" step="1" style="width:54px;margin-left:3px;background:#0f172a;border:1px solid #475569;color:#fff;padding:2px 4px;border-radius:4px;"/></label>
 
             <!-- Contrôles spécifiques aux plateformes -->
             <div id="le-plat-only" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <label style="font-size:11px;color:#94a3b8;">L:<input id="le-in-w" type="number" step="10" min="16" style="width:50px;margin-left:3px;background:#0f172a;border:1px solid #475569;color:#fff;padding:2px 4px;border-radius:4px;"/></label>
               <label style="font-size:11px;color:#94a3b8;">H:<input id="le-in-h" type="number" step="10" min="12" style="width:50px;margin-left:3px;background:#0f172a;border:1px solid #475569;color:#fff;padding:2px 4px;border-radius:4px;"/></label>
               <label style="font-size:11px;color:#94a3b8;">Rot°:<input id="le-in-angle" type="number" step="15" style="width:48px;margin-left:3px;background:#0f172a;border:1px solid #475569;color:#fff;padding:2px 4px;border-radius:4px;"/></label>
+
+              <div style="display:flex;align-items:center;gap:3px;">
+                <label style="font-size:11px;color:#94a3b8;">Z:<input id="le-in-z" type="number" step="1" style="width:42px;margin-left:3px;background:#0f172a;border:1px solid #475569;color:#fff;padding:2px 4px;border-radius:4px;"/></label>
+                <button id="le-z-down" title="Reculer (Z - 1)" style="padding:2px 5px;border:1px solid #475569;border-radius:4px;background:#0f172a;color:#cbd5e1;font-size:10px;cursor:pointer;">▼</button>
+                <button id="le-z-up" title="Avancer (Z + 1)" style="padding:2px 5px;border:1px solid #475569;border-radius:4px;background:#0f172a;color:#cbd5e1;font-size:10px;cursor:pointer;">▲</button>
+              </div>
 
               <div id="le-bounce-wrap" style="display:none;align-items:center;gap:4px;">
                 <span style="font-size:11px;color:#d8b4fe;">Rebond:</span>
@@ -189,7 +201,7 @@ export class LevelEditor {
       <!-- Zone code export/import -->
       <div id="le-io-drawer" style="display:none;padding:0 10px 8px 10px;">
         <div style="display:flex;gap:6px;">
-          <textarea id="le-code-area" rows="3" placeholder="Colle le code JS d'un niveau ici puis clique sur Charger..." style="flex:1;background:#020617;color:#38bdf8;border:1px solid #334155;border-radius:6px;padding:6px;font-family:monospace;font-size:11px;"></textarea>
+          <textarea id="le-code-area" rows="3" placeholder="Colle le code JS d'un niveau ici puis clique sur Charger..." style="flex:1;background:#020617;color:#38bdf8;border:1px solid #334155;border-radius:6px;padding:6px;font-family:monospace;font-size:11px;user-select:text;-webkit-user-select:text;"></textarea>
           <button id="le-apply-import" style="padding:0 12px;border:none;border-radius:6px;background:#0284c7;color:#fff;font-weight:700;cursor:pointer;">Charger</button>
         </div>
       </div>
@@ -219,7 +231,9 @@ export class LevelEditor {
             border: '1px solid rgba(251, 191, 36, 0.55)',
             borderRadius: '8px',
             boxShadow: '0 6px 18px rgba(0, 0, 0, 0.45)',
-            cursor: 'pointer'
+            cursor: 'pointer',
+            userSelect: 'none',
+            WebkitUserSelect: 'none'
         });
         this.minimizedPill.addEventListener('pointerdown', (e) => e.stopPropagation());
         this.minimizedPill.addEventListener('click', (e) => {
@@ -238,7 +252,7 @@ export class LevelEditor {
 
         this.isEditorActive = true;
         this.isMinimized = false;
-        this.launcherBtn.style.display = 'none';
+        if (this.launcherBtn) this.launcherBtn.style.display = 'none';
         this.dock.style.display = 'flex';
         this.minimizedPill.style.display = 'none';
 
@@ -260,7 +274,7 @@ export class LevelEditor {
         this.overlayGraphics.clear();
         this.dock.style.display = 'none';
         this.minimizedPill.style.display = 'none';
-        this.launcherBtn.style.display = 'block';
+        if (this.launcherBtn) this.launcherBtn.style.display = 'block';
 
         this.scene.physics.world.isPaused = false;
 
@@ -269,6 +283,10 @@ export class LevelEditor {
             this.savedGameLevel = null;
             this.scene.rebuildLevelFromEditor(restored, true);
             this.scene.setupCamera(restored);
+        }
+
+        if (this.onQuitCallback) {
+            this.onQuitCallback();
         }
 
         this.releaseFocusToGame();
@@ -305,6 +323,30 @@ export class LevelEditor {
         }
 
         this.releaseFocusToGame();
+    }
+
+    sortPlatformsByZ() {
+        const selectedObj = this.selection?.kind === 'platform'
+            ? this.levelData.platforms[this.selection.index]
+            : null;
+
+        this.levelData.platforms.sort((a, b) => (a.z || 0) - (b.z || 0));
+
+        if (selectedObj) {
+            const newIndex = this.levelData.platforms.indexOf(selectedObj);
+            this.selection = newIndex >= 0 ? { kind: 'platform', index: newIndex } : null;
+        }
+    }
+
+    setSelectedZ(newZ) {
+        if (this.selection?.kind !== 'platform') return;
+        const p = this.levelData.platforms[this.selection.index];
+        if (!p) return;
+
+        p.z = Math.round(Number(newZ) || 0);
+        this.sortPlatformsByZ();
+        this.applyToScene();
+        this.refreshInspector();
     }
 
     bindDockEvents() {
@@ -418,6 +460,24 @@ export class LevelEditor {
             this.applyToScene();
         });
 
+        $('#le-in-z').addEventListener('input', (e) => {
+            this.setSelectedZ(e.target.value);
+        });
+
+        $('#le-z-down').addEventListener('click', () => {
+            if (this.selection?.kind !== 'platform') return;
+            const currentZ = this.levelData.platforms[this.selection.index].z || 0;
+            this.setSelectedZ(currentZ - 1);
+            this.releaseFocusToGame();
+        });
+
+        $('#le-z-up').addEventListener('click', () => {
+            if (this.selection?.kind !== 'platform') return;
+            const currentZ = this.levelData.platforms[this.selection.index].z || 0;
+            this.setSelectedZ(currentZ + 1);
+            this.releaseFocusToGame();
+        });
+
         $('#le-in-bounce').addEventListener('input', (e) => {
             if (this.selection?.kind !== 'platform') return;
             const val = Number(e.target.value);
@@ -464,8 +524,10 @@ export class LevelEditor {
                 if (!match) throw new Error('Objet invalide');
                 const parsed = new Function(`return (${match[0]});`)();
                 if (parsed && Array.isArray(parsed.platforms)) {
+                    parsed.platforms = parsed.platforms.map((p) => ({ ...p, z: Number(p.z) || 0 }));
                     this.levelData = parsed;
                     this.selection = null;
+                    this.sortPlatformsByZ();
                     $('#le-world-w').value = parsed.worldWidth || 1280;
                     $('#le-world-h').value = parsed.worldHeight || 720;
                     $('#le-toggle-goal').textContent = parsed.goal ? '🌀 Fin : ON' : '🌀 Fin : OFF';
@@ -488,15 +550,16 @@ export class LevelEditor {
         const cy = this.snap(cam.scrollY + cam.height * 0.5 - 20);
 
         const presets = {
-            block: { x: cx, y: cy, width: 180, height: 36, type: 'block', angle: 0 },
-            spikes: { x: cx, y: cy, width: 120, height: 28, type: 'spikes', angle: 0 },
-            trampoline: { x: cx, y: cy, width: 96, height: 28, type: 'trampoline', bounceForce: -1050, angle: 0 },
-            ice: { x: cx, y: cy, width: 180, height: 32, type: 'ice', angle: 0 },
-            chocolate: { x: cx, y: cy, width: 180, height: 36, type: 'chocolate', angle: 0 }
+            block: { x: cx, y: cy, width: 180, height: 36, type: 'block', angle: 0, z: 0 },
+            spikes: { x: cx, y: cy, width: 120, height: 28, type: 'spikes', angle: 0, z: 0 },
+            trampoline: { x: cx, y: cy, width: 96, height: 28, type: 'trampoline', bounceForce: -1050, angle: 0, z: 0 },
+            ice: { x: cx, y: cy, width: 180, height: 32, type: 'ice', angle: 0, z: 0 },
+            chocolate: { x: cx, y: cy, width: 180, height: 36, type: 'chocolate', angle: 0, z: 0 }
         };
 
         this.levelData.platforms.push(presets[type] || presets.block);
         this.selection = { kind: 'platform', index: this.levelData.platforms.length - 1 };
+        this.sortPlatformsByZ();
         this.applyToScene();
         this.refreshInspector();
     }
@@ -504,8 +567,9 @@ export class LevelEditor {
     duplicateSelected() {
         if (this.selection?.kind !== 'platform') return;
         const src = this.levelData.platforms[this.selection.index];
-        this.levelData.platforms.push({ ...src, x: src.x + 24, y: src.y - 24 });
+        this.levelData.platforms.push({ ...src, x: src.x + 24, y: src.y - 24, z: src.z || 0 });
         this.selection = { kind: 'platform', index: this.levelData.platforms.length - 1 };
+        this.sortPlatformsByZ();
         this.applyToScene();
         this.refreshInspector();
     }
@@ -779,9 +843,49 @@ export class LevelEditor {
 
         this.onKeyDown = (e) => {
             if (!this.isEditorActive || this.isTesting) return;
-            if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+            if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
+
             if (e.key === 'Delete' || e.key === 'Backspace') {
                 this.deleteSelected();
+                return;
+            }
+
+            if (!this.selection) return;
+
+            const moveMap = {
+                ArrowLeft: [-1, 0],
+                ArrowRight: [1, 0],
+                ArrowUp: [0, -1],
+                ArrowDown: [0, 1]
+            };
+
+            const delta = moveMap[e.key];
+            if (!delta) return;
+
+            e.preventDefault();
+            e.stopPropagation();
+
+            const step = e.shiftKey ? 10 : 1;
+            const dx = delta[0] * step;
+            const dy = delta[1] * step;
+
+            if (this.selection.kind === 'platform') {
+                const p = this.levelData.platforms[this.selection.index];
+                if (!p) return;
+                p.x += dx;
+                p.y += dy;
+                this.applyToScene();
+                this.refreshInspector();
+            } else if (this.selection.kind === 'spawn') {
+                this.levelData.spawn.x += dx;
+                this.levelData.spawn.y += dy;
+                this.applyToScene(true);
+                this.refreshInspector();
+            } else if (this.selection.kind === 'goal' && this.levelData.goal) {
+                this.levelData.goal.x += dx;
+                this.levelData.goal.y += dy;
+                this.applyToScene(false);
+                this.refreshInspector();
             }
         };
 
@@ -789,7 +893,7 @@ export class LevelEditor {
         this.scene.input.on('pointermove', this.onPointerMove);
         this.scene.input.on('pointerup', this.onPointerUp);
         this.scene.input.on('wheel', this.onWheel);
-        window.addEventListener('keydown', this.onKeyDown);
+        window.addEventListener('keydown', this.onKeyDown, { capture: true });
     }
 
     refreshInspector() {
@@ -837,6 +941,7 @@ export class LevelEditor {
         $('#le-in-w').value = p.width;
         $('#le-in-h').value = p.height;
         $('#le-in-angle').value = p.angle || 0;
+        $('#le-in-z').value = p.z || 0;
 
         $('#le-bounce-wrap').style.display = p.type === 'trampoline' ? 'flex' : 'none';
         if (p.type === 'trampoline') {
@@ -907,7 +1012,7 @@ export class LevelEditor {
         this.scene.input.off('pointermove', this.onPointerMove);
         this.scene.input.off('pointerup', this.onPointerUp);
         this.scene.input.off('wheel', this.onWheel);
-        window.removeEventListener('keydown', this.onKeyDown);
+        window.removeEventListener('keydown', this.onKeyDown, { capture: true });
         if (this.overlayGraphics) this.overlayGraphics.destroy();
         if (this.launcherBtn?.parentNode) this.launcherBtn.parentNode.removeChild(this.launcherBtn);
         if (this.dock?.parentNode) this.dock.parentNode.removeChild(this.dock);

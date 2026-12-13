@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { GameScene } from './scenes/GameScene.js';
 import { cgSDK } from './sdk/crazygames.js';
+import { soundFX } from './audio/SoundFX.js';
 
 async function bootstrap() {
     await cgSDK.init();
@@ -31,9 +32,14 @@ async function bootstrap() {
 
     const game = new Phaser.Game(config);
 
-    if (cgSDK.isMuted()) {
-        game.sound.mute = true;
-    }
+    const syncAudioMute = () => {
+        const muted = cgSDK.isMuted();
+        game.sound.mute = muted;
+        soundFX.syncMute();
+    };
+
+    syncAudioMute();
+    cgSDK.onSettingsChange(syncAudioMute);
 }
 
 bootstrap();

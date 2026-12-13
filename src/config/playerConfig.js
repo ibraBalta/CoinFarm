@@ -54,7 +54,7 @@ export const PLAYER_CONFIG = {
     abilities: {
         doubleJump: false,
         dash: false,
-        wallJump: true,
+        wallJump: false,
         groundPound: false
     }
 };
