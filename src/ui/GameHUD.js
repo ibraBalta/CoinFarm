@@ -102,15 +102,15 @@ export class GameHUD {
             floorsTopToBottom.push(f);
         }
 
-        const panelW = 164;
-        const panelH = 44 + floorsTopToBottom.length * 42;
-        this.elevatorContainer = s.add.container(176, 260).setScrollFactor(0).setDepth(60).setVisible(false);
+        const panelW = 196;
+        const panelH = 62 + floorsTopToBottom.length * 46;
+        this.elevatorContainer = s.add.container(176, 250).setScrollFactor(0).setDepth(60).setVisible(false);
 
         const panelBg = s.add.graphics()
-            .fillStyle(0x0f172a, 0.95).fillRoundedRect(0, 0, panelW, panelH, 14)
+            .fillStyle(0x0f172a, 0.96).fillRoundedRect(0, 0, panelW, panelH, 14)
             .lineStyle(2, 0xfbbf24, 0.95).strokeRoundedRect(0, 0, panelW, panelH, 14);
 
-        const title = s.add.text(panelW * 0.5, 21, 'ELEVATOR', {
+        const title = s.add.text(panelW * 0.5, 20, 'ELEVATOR', {
             fontFamily: 'system-ui, -apple-system, sans-serif',
             fontSize: '12px',
             fontWeight: '900',
@@ -118,13 +118,23 @@ export class GameHUD {
             resolution: TEXT_RESOLUTION
         }).setOrigin(0.5);
 
-        this.elevatorContainer.add([panelBg, title]);
+        this.elevatorHintText = s.add.text(panelW * 0.5, panelH - 13, '', {
+            fontFamily: 'system-ui, -apple-system, sans-serif',
+            fontSize: '10px',
+            fontWeight: '800',
+            color: '#94a3b8',
+            align: 'center',
+            resolution: TEXT_RESOLUTION
+        }).setOrigin(0.5);
+
+        this.elevatorContainer.add([panelBg, title, this.elevatorHintText]);
 
         this.floorButtons = floorsTopToBottom.map((floorNum, idx) => {
-            const y = 38 + idx * 42;
+            const y = 36 + idx * 46;
             const btnW = panelW - 24;
+            const btnH = 38;
             const btnBg = s.add.graphics();
-            const label = s.add.text(panelW * 0.5, y + 17, `FLOOR ${floorNum}`, {
+            const label = s.add.text(panelW * 0.5, y + 12, `FLOOR ${floorNum}`, {
                 fontFamily: 'system-ui, -apple-system, sans-serif',
                 fontSize: '12px',
                 fontWeight: '900',
@@ -132,15 +142,29 @@ export class GameHUD {
                 resolution: TEXT_RESOLUTION
             }).setOrigin(0.5);
 
-            const hit = s.add.zone(panelW * 0.5, y + 17, btnW, 34).setInteractive({ useHandCursor: true });
+            const subLabel = s.add.text(panelW * 0.5, y + 26, '', {
+                fontFamily: 'system-ui, -apple-system, sans-serif',
+                fontSize: '9px',
+                fontWeight: '800',
+                color: '#94a3b8',
+                resolution: TEXT_RESOLUTION
+            }).setOrigin(0.5);
+
+            const hit = s.add.zone(panelW * 0.5, y + btnH * 0.5, btnW, btnH).setInteractive({ useHandCursor: true });
             hit.on('pointerdown', () => {
-                if (!this.progress.isLevelUnlocked(floorNum)) return;
+                if (!this.progress.isLevelUnlocked(floorNum)) {
+                    if (floorNum > 1 && this.elevatorHintText) {
+                        this.elevatorHintText.setColor('#fca5a5');
+                        this.elevatorHintText.setText(`Beat Level ${floorNum - 1} to unlock!`);
+                    }
+                    return;
+                }
                 this.setElevatorVisible(false);
                 this.scene.travelToLevelFloor(floorNum);
             });
 
-            this.elevatorContainer.add([btnBg, label, hit]);
-            return { floorNum, btnBg, label, y, btnW };
+            this.elevatorContainer.add([btnBg, label, subLabel, hit]);
+            return { floorNum, btnBg, label, subLabel, y, btnW, btnH };
         });
 
         this.refreshElevatorSelector();
@@ -149,26 +173,41 @@ export class GameHUD {
     refreshElevatorSelector() {
         if (!this.floorButtons) return;
         const currentFloor = this.scene.currentLevelData?.id || 1;
+        let hasLockedFloor = false;
 
         this.floorButtons.forEach((b) => {
             const unlocked = this.progress.isLevelUnlocked(b.floorNum);
             const isCurrent = b.floorNum === currentFloor;
+            if (!unlocked) hasLockedFloor = true;
 
             b.btnBg.clear();
             b.btnBg.fillStyle(isCurrent ? 0x1e3a8a : (unlocked ? 0x1e293b : 0x111827), 0.95)
-                .fillRoundedRect(12, b.y, b.btnW, 34, 8);
+                .fillRoundedRect(12, b.y, b.btnW, b.btnH, 8);
             b.btnBg.lineStyle(1.6, isCurrent ? 0xfbbf24 : (unlocked ? 0x34d399 : 0x475569), 0.9)
-                .strokeRoundedRect(12, b.y, b.btnW, 34, 8);
+                .strokeRoundedRect(12, b.y, b.btnW, b.btnH, 8);
 
-            b.label.setText(`FLOOR ${b.floorNum}`);
             if (!unlocked) {
-                b.label.setColor('#64748b');
+                b.label.setText(`🔒 FLOOR ${b.floorNum}`);
+                b.label.setColor('#94a3b8');
+                b.subLabel.setText(`Beat Level ${b.floorNum - 1} first`);
+                b.subLabel.setColor('#f87171');
             } else if (isCurrent) {
+                b.label.setText(`FLOOR ${b.floorNum}`);
                 b.label.setColor('#fef08a');
+                b.subLabel.setText('CURRENT FLOOR');
+                b.subLabel.setColor('#fde68a');
             } else {
+                b.label.setText(`FLOOR ${b.floorNum}`);
                 b.label.setColor('#6ee7b7');
+                b.subLabel.setText('UNLOCKED');
+                b.subLabel.setColor('#34d399');
             }
         });
+
+        if (this.elevatorHintText) {
+            this.elevatorHintText.setColor('#94a3b8');
+            this.elevatorHintText.setText(hasLockedFloor ? 'Complete Level 1 to unlock Floor 2' : 'Select a floor');
+        }
     }
 
     setElevatorVisible(visible) {

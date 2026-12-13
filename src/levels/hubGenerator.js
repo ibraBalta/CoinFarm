@@ -101,8 +101,8 @@ export function createLevelWithHub(stageConfig) {
             // Mur gauche du Hub
             { x: 0, y: 28, width: 28, height: 552, type: 'block', angle: 0, z: 1 },
 
-            // Plafond limité au Hub (laisse le stage libre en hauteur)
-            { x: 0, y: 0, width: hubWidth + 14, height: 28, type: 'block', angle: 0, z: 1 },
+            // Plafond fermant le Hub et le Stage sur toute la largeur de la map
+            { x: 0, y: 0, width: totalWorldWidth, height: 28, type: 'block', angle: 0, z: 1 },
 
             // Mur séparateur Hub / Stage avec ouverture porte (y: 438 -> 580)
             { x: hubWidth - 14, y: 28, width: 28, height: 410, type: 'block', angle: 0, z: 1 },
