@@ -15,20 +15,28 @@ export const LEVEL_CUSTOM = {
         floorBody: 10248756
     },
     spawn: {
-        x: 50,
-        y: 580
+        x: 620,
+        y: 340
     },
     goal: {
-        x: 1550,
-        y: 70
+        x: 1590,
+        y: 85
     },
     upgrades: [
-        { id: 'gold_per_run' },
-        { id: 'clone_count' },
-        { id: 'clone_gold' }
+        {
+            id: 'gold_per_run'
+        },
+        {
+            id: 'clone_count'
+        },
+        {
+            id: 'clone_gold'
+        }
     ],
     globalUpgrades: [
-        { id: 'walljump_unlock' }
+        {
+            id: 'walljump_unlock'
+        }
     ],
     platforms: [
         {
@@ -59,29 +67,19 @@ export const LEVEL_CUSTOM = {
             z: 0
         },
         {
-            x: 1400,
-            y: 800,
-            width: 150,
-            height: 30,
-            type: 'trampoline',
-            bounceForce: -1050,
-            angle: 330,
-            z: 0
-        },
-        {
-            x: 1210,
-            y: 430,
+            x: 1620,
+            y: 500,
             width: 250,
-            height: 30,
+            height: 80,
             type: 'chocolate',
             angle: 90,
             z: 0
         },
         {
-            x: 1490,
-            y: 145,
-            width: 250,
-            height: 30,
+            x: 1305,
+            y: 135,
+            width: 300,
+            height: 80,
             type: 'block',
             angle: 90,
             z: 0
@@ -94,6 +92,16 @@ export const LEVEL_CUSTOM = {
             type: 'block',
             angle: 0,
             z: 7
+        },
+        {
+            x: 1013,
+            y: 830,
+            width: 350,
+            height: 140,
+            type: 'trampoline',
+            bounceForce: -1050,
+            angle: 0,
+            z: 8
         }
     ]
 };
