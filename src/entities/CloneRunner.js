@@ -105,6 +105,18 @@ export class CloneRunner extends Phaser.GameObjects.Container {
         };
     }
 
+    isInCameraView(margin = 90) {
+        const cam = this.scene?.cameras?.main;
+        if (!cam) return true;
+        const view = cam.worldView;
+        return (
+            this.x >= view.x - margin &&
+            this.x <= view.right + margin &&
+            this.y >= view.y - margin &&
+            this.y <= view.bottom + margin
+        );
+    }
+
     update(dtMs, platforms = [], onLoopComplete = null) {
         if (!this.activeRun || this.recording.length === 0 || this.durationMs <= 0) return;
 
@@ -116,8 +128,6 @@ export class CloneRunner extends Phaser.GameObjects.Container {
             this.waitingToStart = false;
             this.elapsedMs = -this.startDelayMs;
             this.startDelayMs = 0;
-            this.setVisible(true);
-            this.groundShadow.setVisible(true);
         } else {
             this.elapsedMs += dtMs;
         }
@@ -134,6 +144,12 @@ export class CloneRunner extends Phaser.GameObjects.Container {
         this.setPosition(sample.x, sample.y);
         this.facing = sample.facing || 1;
 
+        const onScreen = this.isInCameraView();
+        this.setVisible(onScreen);
+        this.groundShadow.setVisible(onScreen);
+
+        if (!onScreen) return;
+
         this.animate(dtMs / 1000, sample.vx, sample.vy, sample.isGrounded);
         this.updateShadow(platforms, sample.vx);
     }
@@ -146,15 +162,22 @@ export class CloneRunner extends Phaser.GameObjects.Container {
             const p = platforms[i];
             if (!p || p.type === 'spikes') continue;
 
-            const cx = p.x + p.width * 0.5;
-            const cy = p.y + p.height * 0.5;
+            const angle = p.angle || 0;
+            if (p._shadowAngle !== angle) {
+                const rad = Phaser.Math.DegToRad(angle);
+                p._shadowAngle = angle;
+                p._shadowCos = Math.cos(rad);
+                p._shadowSin = Math.sin(rad);
+            }
+
+            const cos = p._shadowCos;
+            if (Math.abs(cos) < 0.15) continue;
+
+            const sin = p._shadowSin;
             const hw = p.width * 0.5;
             const hh = p.height * 0.5;
-            const rad = Phaser.Math.DegToRad(p.angle || 0);
-            const cos = Math.cos(rad);
-            const sin = Math.sin(rad);
-
-            if (Math.abs(cos) < 0.15) continue;
+            const cx = p.x + hw;
+            const cy = p.y + hh;
 
             const dx = this.x - cx;
             const lx = (dx - hh * sin) / cos;
@@ -333,7 +356,6 @@ export class CloneRunner extends Phaser.GameObjects.Container {
         const backState = typeof backLeg === 'object' ? backLeg : { swing: backLeg, lift: 0 };
         const frontState = typeof frontLeg === 'object' ? frontLeg : { swing: frontLeg, lift: 0 };
 
-        // Hanches inversées pour la perspective 3/4, ancrées dans le bas de la pièce
         this.drawCartoonLimb(
             this.backLegGraphics,
             3.2 * this.turnAngle,
@@ -362,8 +384,6 @@ export class CloneRunner extends Phaser.GameObjects.Container {
         const swing = legState.swing || 0;
         const lift = legState.lift || 0;
 
-        // Calcul de la hanche dans le repère de la pièce (+18 px sous le centre, soit 3 px à l'intérieur du bord bas)
-        // Garantit 0 trou entre la pièce et les jambes quel que soit bobOffset ou coinTilt
         const coinCenterY = -44 + bobOffset;
         const hipLocalY = 18.0;
         const cosT = Math.cos(this.coinTilt);

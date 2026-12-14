@@ -3,6 +3,7 @@ import { formatRunTime, formatGold } from './RecordScreen.js';
 import { MAX_AVAILABLE_LEVEL } from '../managers/ProgressManager.js';
 
 const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 3));
+const FLOORS_PER_PAGE = 5;
 
 export class GameHUD {
     constructor(scene, progress) {
@@ -17,6 +18,8 @@ export class GameHUD {
         };
         this.touchControls = null;
         this.elevatorVisible = false;
+        this.elevatorPage = 0;
+        this._lastGoldPillW = 0;
 
         this.createGoldHUD();
         this.createTimerHUD();
@@ -97,20 +100,21 @@ export class GameHUD {
 
     createElevatorSelector() {
         const s = this.scene;
-        const floorsTopToBottom = [];
-        for (let f = MAX_AVAILABLE_LEVEL; f >= 1; f--) {
-            floorsTopToBottom.push(f);
-        }
+        const visibleSlots = Math.min(MAX_AVAILABLE_LEVEL, FLOORS_PER_PAGE);
+        const totalPages = Math.max(1, Math.ceil(MAX_AVAILABLE_LEVEL / FLOORS_PER_PAGE));
+        const hasPagination = totalPages > 1;
 
         const panelW = 196;
-        const panelH = 62 + floorsTopToBottom.length * 46;
-        this.elevatorContainer = s.add.container(176, 250).setScrollFactor(0).setDepth(60).setVisible(false);
+        const headerOffset = hasPagination ? 54 : 36;
+        const panelH = headerOffset + visibleSlots * 46 + 26;
+
+        this.elevatorContainer = s.add.container(176, 190).setScrollFactor(0).setDepth(60).setVisible(false);
 
         const panelBg = s.add.graphics()
             .fillStyle(0x0f172a, 0.96).fillRoundedRect(0, 0, panelW, panelH, 14)
             .lineStyle(2, 0xfbbf24, 0.95).strokeRoundedRect(0, 0, panelW, panelH, 14);
 
-        const title = s.add.text(panelW * 0.5, 20, 'ELEVATOR', {
+        const title = s.add.text(panelW * 0.5, 18, 'ELEVATOR', {
             fontFamily: 'system-ui, -apple-system, sans-serif',
             fontSize: '12px',
             fontWeight: '900',
@@ -129,12 +133,53 @@ export class GameHUD {
 
         this.elevatorContainer.add([panelBg, title, this.elevatorHintText]);
 
-        this.floorButtons = floorsTopToBottom.map((floorNum, idx) => {
-            const y = 36 + idx * 46;
+        if (hasPagination) {
+            this.elevatorPageText = s.add.text(panelW * 0.5, 38, '', {
+                fontFamily: 'system-ui, -apple-system, sans-serif',
+                fontSize: '10px',
+                fontWeight: '900',
+                color: '#cbd5e1',
+                resolution: TEXT_RESOLUTION
+            }).setOrigin(0.5);
+
+            const prevBtn = s.add.text(26, 38, '◀', {
+                fontFamily: 'system-ui, -apple-system, sans-serif',
+                fontSize: '12px',
+                fontWeight: '900',
+                color: '#fbbf24',
+                resolution: TEXT_RESOLUTION
+            }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+            const nextBtn = s.add.text(panelW - 26, 38, '▶', {
+                fontFamily: 'system-ui, -apple-system, sans-serif',
+                fontSize: '12px',
+                fontWeight: '900',
+                color: '#fbbf24',
+                resolution: TEXT_RESOLUTION
+            }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+            prevBtn.on('pointerdown', () => {
+                const pages = Math.max(1, Math.ceil(MAX_AVAILABLE_LEVEL / FLOORS_PER_PAGE));
+                this.elevatorPage = (this.elevatorPage - 1 + pages) % pages;
+                this.refreshElevatorSelector();
+            });
+
+            nextBtn.on('pointerdown', () => {
+                const pages = Math.max(1, Math.ceil(MAX_AVAILABLE_LEVEL / FLOORS_PER_PAGE));
+                this.elevatorPage = (this.elevatorPage + 1) % pages;
+                this.refreshElevatorSelector();
+            });
+
+            this.elevatorContainer.add([this.elevatorPageText, prevBtn, nextBtn]);
+        }
+
+        this.floorButtons = [];
+        for (let idx = 0; idx < visibleSlots; idx++) {
+            const y = headerOffset + idx * 46;
             const btnW = panelW - 24;
             const btnH = 38;
             const btnBg = s.add.graphics();
-            const label = s.add.text(panelW * 0.5, y + 12, `FLOOR ${floorNum}`, {
+            const label = s.add.text(panelW * 0.5, y + 12, '', {
                 fontFamily: 'system-ui, -apple-system, sans-serif',
                 fontSize: '12px',
                 fontWeight: '900',
@@ -151,21 +196,25 @@ export class GameHUD {
             }).setOrigin(0.5);
 
             const hit = s.add.zone(panelW * 0.5, y + btnH * 0.5, btnW, btnH).setInteractive({ useHandCursor: true });
+            const slotObj = { floorNum: 1, btnBg, label, subLabel, hit, y, btnW, btnH };
+
             hit.on('pointerdown', () => {
-                if (!this.progress.isLevelUnlocked(floorNum)) {
-                    if (floorNum > 1 && this.elevatorHintText) {
+                const targetFloor = slotObj.floorNum;
+                if (!targetFloor || targetFloor > MAX_AVAILABLE_LEVEL) return;
+                if (!this.progress.isLevelUnlocked(targetFloor)) {
+                    if (targetFloor > 1 && this.elevatorHintText) {
                         this.elevatorHintText.setColor('#fca5a5');
-                        this.elevatorHintText.setText(`Beat Level ${floorNum - 1} to unlock!`);
+                        this.elevatorHintText.setText(`Beat Level ${targetFloor - 1} to unlock!`);
                     }
                     return;
                 }
                 this.setElevatorVisible(false);
-                this.scene.travelToLevelFloor(floorNum);
+                this.scene.travelToLevelFloor(targetFloor);
             });
 
             this.elevatorContainer.add([btnBg, label, subLabel, hit]);
-            return { floorNum, btnBg, label, subLabel, y, btnW, btnH };
-        });
+            this.floorButtons.push(slotObj);
+        }
 
         this.refreshElevatorSelector();
     }
@@ -173,12 +222,34 @@ export class GameHUD {
     refreshElevatorSelector() {
         if (!this.floorButtons) return;
         const currentFloor = this.scene.currentLevelData?.id || 1;
-        let hasLockedFloor = false;
+        const totalPages = Math.max(1, Math.ceil(MAX_AVAILABLE_LEVEL / FLOORS_PER_PAGE));
+        this.elevatorPage = Math.max(0, Math.min(this.elevatorPage, totalPages - 1));
 
-        this.floorButtons.forEach((b) => {
-            const unlocked = this.progress.isLevelUnlocked(b.floorNum);
-            const isCurrent = b.floorNum === currentFloor;
-            if (!unlocked) hasLockedFloor = true;
+        const startFloor = this.elevatorPage * FLOORS_PER_PAGE + 1;
+        const endFloor = Math.min(MAX_AVAILABLE_LEVEL, startFloor + FLOORS_PER_PAGE - 1);
+
+        if (this.elevatorPageText) {
+            this.elevatorPageText.setText(`FL. ${startFloor}-${endFloor} (${this.elevatorPage + 1}/${totalPages})`);
+        }
+
+        let firstLockedFloor = null;
+
+        this.floorButtons.forEach((b, idx) => {
+            const floorNum = endFloor - idx;
+            const isValid = floorNum >= startFloor && floorNum <= MAX_AVAILABLE_LEVEL;
+            b.floorNum = isValid ? floorNum : null;
+
+            b.btnBg.setVisible(isValid);
+            b.label.setVisible(isValid);
+            b.subLabel.setVisible(isValid);
+            if (b.hit.input) b.hit.input.enabled = isValid;
+            if (!isValid) return;
+
+            const unlocked = this.progress.isLevelUnlocked(floorNum);
+            const isCurrent = floorNum === currentFloor;
+            if (!unlocked && (firstLockedFloor === null || floorNum < firstLockedFloor)) {
+                firstLockedFloor = floorNum;
+            }
 
             b.btnBg.clear();
             b.btnBg.fillStyle(isCurrent ? 0x1e3a8a : (unlocked ? 0x1e293b : 0x111827), 0.95)
@@ -187,17 +258,17 @@ export class GameHUD {
                 .strokeRoundedRect(12, b.y, b.btnW, b.btnH, 8);
 
             if (!unlocked) {
-                b.label.setText(`🔒 FLOOR ${b.floorNum}`);
+                b.label.setText(`🔒 FLOOR ${floorNum}`);
                 b.label.setColor('#94a3b8');
-                b.subLabel.setText(`Beat Level ${b.floorNum - 1} first`);
+                b.subLabel.setText(`Beat Level ${floorNum - 1} first`);
                 b.subLabel.setColor('#f87171');
             } else if (isCurrent) {
-                b.label.setText(`FLOOR ${b.floorNum}`);
+                b.label.setText(`FLOOR ${floorNum}`);
                 b.label.setColor('#fef08a');
                 b.subLabel.setText('CURRENT FLOOR');
                 b.subLabel.setColor('#fde68a');
             } else {
-                b.label.setText(`FLOOR ${b.floorNum}`);
+                b.label.setText(`FLOOR ${floorNum}`);
                 b.label.setColor('#6ee7b7');
                 b.subLabel.setText('UNLOCKED');
                 b.subLabel.setColor('#34d399');
@@ -206,12 +277,21 @@ export class GameHUD {
 
         if (this.elevatorHintText) {
             this.elevatorHintText.setColor('#94a3b8');
-            this.elevatorHintText.setText(hasLockedFloor ? 'Complete Level 1 to unlock Floor 2' : 'Select a floor');
+            this.elevatorHintText.setText(
+                firstLockedFloor !== null
+                    ? `Complete Level ${firstLockedFloor - 1} to unlock Floor ${firstLockedFloor}`
+                    : 'Select a floor'
+            );
         }
     }
 
     setElevatorVisible(visible) {
-        this.elevatorVisible = Boolean(visible);
+        const nextVisible = Boolean(visible);
+        if (nextVisible && !this.elevatorVisible) {
+            const currentFloor = this.scene.currentLevelData?.id || 1;
+            this.elevatorPage = Math.floor((currentFloor - 1) / FLOORS_PER_PAGE);
+        }
+        this.elevatorVisible = nextVisible;
         if (this.elevatorVisible) this.refreshElevatorSelector();
         this.syncVisibility();
     }
@@ -375,10 +455,13 @@ export class GameHUD {
 
         if (this.goldValueText && this.goldBg) {
             this.goldValueText.setText(formatGold(p.gold));
-            const pillW = Math.max(92, 56 + this.goldValueText.width);
-            this.goldBg.clear();
-            this.goldBg.fillStyle(0x0f172a, 0.88).fillRoundedRect(0, 0, pillW, 44, 12);
-            this.goldBg.lineStyle(2, 0xfbbf24, 0.9).strokeRoundedRect(0, 0, pillW, 44, 12);
+            const pillW = Math.max(92, Math.ceil(56 + this.goldValueText.width));
+            if (pillW !== this._lastGoldPillW) {
+                this._lastGoldPillW = pillW;
+                this.goldBg.clear();
+                this.goldBg.fillStyle(0x0f172a, 0.88).fillRoundedRect(0, 0, pillW, 44, 12);
+                this.goldBg.lineStyle(2, 0xfbbf24, 0.9).strokeRoundedRect(0, 0, pillW, 44, 12);
+            }
         }
         if (this.timerRecordText) {
             this.timerRecordText.setText(`BEST: ${formatRunTime(p.getBestTimeMs(levelId))}`);
@@ -393,7 +476,9 @@ export class GameHUD {
         this.scene.upgradeBlocks.forEach((ub) => {
             ub.refreshInfo(p.getUpgradeLevel(ub.upgradeId, ub.levelId), p.gold);
         });
-        this.refreshElevatorSelector();
+        if (this.elevatorVisible) {
+            this.refreshElevatorSelector();
+        }
         this.syncVisibility();
     }
 

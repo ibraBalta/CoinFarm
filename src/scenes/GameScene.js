@@ -128,6 +128,7 @@ export class GameScene extends Phaser.Scene {
 
         this.onVisibilityChange = () => {
             if (document.hidden) {
+                this.progress.flushPendingSave(true);
                 cgSDK.gameplayStop();
             } else if (!this.levelCompleted && !this.isRidingElevator && !this.physics.world.isPaused) {
                 cgSDK.gameplayStart();
@@ -142,6 +143,7 @@ export class GameScene extends Phaser.Scene {
         this.devToolsPanel = new DevToolsPanel(this, this.levelEditor); // DEVTOOL
 
         this.events.once('shutdown', () => {
+            this.progress.flushPendingSave(true);
             this.hud?.destroy();
             if (this.unsubscribeSettings) {
                 this.unsubscribeSettings();
@@ -473,8 +475,8 @@ export class GameScene extends Phaser.Scene {
         }
     }
 
-    addGold(amount, popHud = true) {
-        if (!this.progress.addGold(amount)) return;
+    addGold(amount, popHud = true, immediateSave = false) {
+        if (!this.progress.addGold(amount, immediateSave)) return;
         this.refreshAllUI();
         if (popHud) this.hud?.popGoldHud();
     }
@@ -700,7 +702,7 @@ export class GameScene extends Phaser.Scene {
             }
 
             const earnedGold = this.progress.getGoldPerRun(completedLevelId);
-            this.addGold(earnedGold, false);
+            this.addGold(earnedGold, false, true);
 
             if (goal && isNewRecord) {
                 this.spawnCelebrationText(goal.x, goal.y - 46, '★ NEW RECORD! ★', '#34d399', 2200, 72);
@@ -777,21 +779,31 @@ export class GameScene extends Phaser.Scene {
     updateClones(dtMs) {
         if (!this.isCampaignMap()) return;
         const levelId = this.currentLevelId;
+        const cloneReward = this.progress.getCloneGoldPerRun(levelId);
+        let totalFrameGain = 0;
 
         for (let i = 0; i < this.clones.length; i++) {
             const clone = this.clones[i];
             if (!clone.activeRun) continue;
 
             clone.update(dtMs, this.activeColliders, () => {
-                const cloneReward = this.progress.getCloneGoldPerRun(levelId);
-                this.addGold(cloneReward, true);
+                totalFrameGain += cloneReward;
             });
         }
 
-        this.progress.tickBackgroundClones(dtMs, levelId, (bgLevelId, bgReward) => {
-            this.addGold(bgReward, true);
-            this.hud?.showBackgroundCloneGain(bgLevelId, bgReward);
+        this.progress.tickBackgroundClones(dtMs, levelId, (totalBgGain, gainsByLevel) => {
+            totalFrameGain += totalBgGain;
+            if (this.hud?.showBackgroundCloneGain) {
+                const maxPopups = Math.min(3, gainsByLevel.length);
+                for (let i = 0; i < maxPopups; i++) {
+                    this.hud.showBackgroundCloneGain(gainsByLevel[i].levelId, gainsByLevel[i].reward);
+                }
+            }
         });
+
+        if (totalFrameGain > 0) {
+            this.addGold(Math.round(totalFrameGain * 1000) / 1000, true, false);
+        }
     }
 
     update(time, delta) {

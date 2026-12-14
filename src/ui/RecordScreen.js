@@ -12,7 +12,10 @@ export function formatRunTime(ms) {
 export function formatGold(value) {
     if (!Number.isFinite(value)) return '0';
     const rounded = Math.round(value * 10) / 10;
-    return Number.isInteger(rounded) ? `${rounded}` : rounded.toFixed(1);
+    const raw = Number.isInteger(rounded) ? `${rounded}` : rounded.toFixed(1);
+    const [intPart, decPart] = raw.split('.');
+    const formattedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    return decPart !== undefined ? `${formattedInt}.${decPart}` : formattedInt;
 }
 
 export class RecordScreen {
