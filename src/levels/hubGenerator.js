@@ -28,11 +28,10 @@ export function createLevelWithHub(stageConfig) {
         ...globalUpgrades.map((u) => ({ ...u, levelId: stageConfig.id, isGlobal: true }))
     ];
 
-    // Centrage symétrique des carrés d'upgrade entre l'ascenseur et l'écran des records
     const count = allUpgradeSpecs.length;
     const blockW = 112;
     const blockH = 102;
-    const blockY = 376; // Bas du carré à y = 478 (102px au-dessus du sol y = 580)
+    const blockY = 376;
 
     const zoneLeft = elevatorZone.x + elevatorZone.width * 0.5 + 36;
     const zoneRight = recordScreenPos.x - 108 - 36;
@@ -66,10 +65,13 @@ export function createLevelWithHub(stageConfig) {
 
     const extraHubWalls = worldHeight > hubHeight
         ? [
-            // Mur fermant le dessous du hub si le stage descend plus bas que 720px
             { x: hubWidth - 14, y: hubHeight, width: 28, height: worldHeight - hubHeight, type: 'block', angle: 0, z: 1 }
         ]
         : [];
+
+    const borderThickness = 56;
+    const topOffsetY = -2;
+    const rightOffsetX = 2;
 
     return {
         id: stageConfig.id,
@@ -95,22 +97,54 @@ export function createLevelWithHub(stageConfig) {
             hasGlobalUpgrades: globalUpgrades.length > 0
         },
         platforms: [
-            // Sol du Hub fixe (toujours 140px de haut : y 580 -> 720)
+            // Sol du Hub fixe (y 580 -> 720)
             { x: 0, y: 580, width: hubWidth + 14, height: hubHeight - 580, type: 'block', angle: 0, z: 1 },
 
-            // Mur gauche du Hub
-            { x: 0, y: 28, width: 28, height: 552, type: 'block', angle: 0, z: 1 },
+            // Mur gauche complet jusqu'au haut du toit extérieur (y -58 -> 580)
+            {
+                x: -borderThickness,
+                y: -borderThickness + topOffsetY,
+                width: borderThickness + 28,
+                height: 580 + borderThickness - topOffsetY,
+                type: 'block',
+                angle: 0,
+                z: 1
+            },
 
-            // Plafond fermant le Hub et le Stage sur toute la largeur de la map
-            { x: 0, y: 0, width: totalWorldWidth, height: 28, type: 'block', angle: 0, z: 1 },
+            // Toit extérieur en glace monté de 2px (y -58 -> -2)
+            {
+                x: -borderThickness,
+                y: -borderThickness + topOffsetY,
+                width: totalWorldWidth + borderThickness * 2 + rightOffsetX,
+                height: borderThickness,
+                type: 'ice',
+                angle: 0,
+                z: 1
+            },
 
-            // Mur séparateur Hub / Stage avec ouverture porte (y: 438 -> 580)
-            { x: hubWidth - 14, y: 28, width: 28, height: 410, type: 'block', angle: 0, z: 1 },
+            // Mur séparateur Hub / Stage jusqu'au toit extérieur
+            {
+                x: hubWidth - 14,
+                y: -borderThickness + topOffsetY,
+                width: 28,
+                height: 438 + borderThickness - topOffsetY,
+                type: 'block',
+                angle: 0,
+                z: 1
+            },
 
             ...extraHubWalls,
 
-            // Mur droit fermant complètement la droite du Stage
-            { x: totalWorldWidth - 28, y: 0, width: 28, height: worldHeight, type: 'block', angle: 0, z: 1 },
+            // Mur droit extérieur en glace décalé de 2px à droite
+            {
+                x: totalWorldWidth + rightOffsetX,
+                y: -borderThickness + topOffsetY,
+                width: borderThickness,
+                height: worldHeight + borderThickness - topOffsetY,
+                type: 'ice',
+                angle: 0,
+                z: 1
+            },
 
             // Upgrades générés automatiquement dans le Hub
             ...upgradePlatforms,
