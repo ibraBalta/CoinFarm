@@ -53,8 +53,8 @@ export const PLAYER_CONFIG = {
     // Capacités
     abilities: {
         doubleJump: false,
-        dash: false,
-        wallJump: false,
+        dash: true,
+        wallJump: true,
         groundPound: false
     }
 };
