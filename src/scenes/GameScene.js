@@ -3,6 +3,7 @@ import { CoinPlayer } from '../entities/CoinPlayer.js';
 import { CloneRunner } from '../entities/CloneRunner.js';
 import { LEVEL_1 } from '../levels/level1.js';
 import { LEVEL_2 } from '../levels/level2.js';
+import { LEVEL_3 } from '../levels/level3.js';
 import { cgSDK } from '../sdk/crazygames.js';
 import { soundFX } from '../audio/SoundFX.js';
 import { ProgressManager, MAX_AVAILABLE_LEVEL } from '../managers/ProgressManager.js';
@@ -18,7 +19,8 @@ export class GameScene extends Phaser.Scene {
         super('GameScene');
         this.levelsById = {
             1: LEVEL_1,
-            2: LEVEL_2
+            2: LEVEL_2,
+            3: LEVEL_3
         };
         this.currentLevelData = LEVEL_1;
         this.activeColliders = [];
@@ -98,6 +100,7 @@ export class GameScene extends Phaser.Scene {
 
         this.player = new CoinPlayer(this, spawnPos.x, spawnPos.y);
         this.player.unlockAbility('dash', this.progress.hasDash);
+        this.player.unlockAbility('wallJump', this.progress.hasWallJump);
         this.syncClones(true);
 
         this.builder.buildLevelEntities(level, this.progress);
@@ -259,6 +262,7 @@ export class GameScene extends Phaser.Scene {
 
         this.progress.maxLevelUpgrades(levelId, levelUpgradeIds);
         this.player?.unlockAbility('dash', this.progress.hasDash);
+        this.player?.unlockAbility('wallJump', this.progress.hasWallJump);
         this.syncClones(true);
         this.refreshAllUI();
 
@@ -486,6 +490,7 @@ export class GameScene extends Phaser.Scene {
         this.levelCompleted = false;
         this.isDead = false;
         this.player.unlockAbility('dash', false);
+        this.player.unlockAbility('wallJump', false);
         this.syncClones(true);
         this.respawnPlayer(false);
         this.refreshAllUI();
@@ -564,6 +569,8 @@ export class GameScene extends Phaser.Scene {
                 this.syncClones(true);
             } else if (ub.upgradeId === 'dash_unlock') {
                 this.player.unlockAbility('dash', this.progress.hasDash);
+            } else if (ub.upgradeId === 'walljump_unlock') {
+                this.player.unlockAbility('wallJump', this.progress.hasWallJump);
             }
             this.refreshAllUI();
         });

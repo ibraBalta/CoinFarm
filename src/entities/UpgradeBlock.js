@@ -45,6 +45,21 @@ export const LEVEL_UPGRADE_CONFIGS = {
         cloneMultMin: 0.1,
         cloneMultStep: 0.1
     },
+    3: {
+        maxLevel: 10,
+        maxLevelByUpgrade: {
+            clone_count: 20
+        },
+        minCost: 75000,
+        maxCost: 750000,
+        goldMin: 7500,
+        goldMax: 75000,
+        goldCurveExp: 1,
+        clonesBase: 0,
+        clonesStep: 1,
+        cloneMultMin: 0.1,
+        cloneMultStep: 0.1
+    },
     default: {
         maxLevel: Infinity,
         minCost: null,
@@ -193,6 +208,16 @@ export const UPGRADE_DEFINITIONS = {
         getMaxLevelForLevel: () => 1,
         formatCenter: (level) => (level >= 1 ? 'ACTIVE' : 'UNLOCK'),
         formatPurchase: () => 'DASH UNLOCKED!'
+    },
+    walljump_unlock: {
+        title: 'WALL JUMP',
+        scope: 'skill',
+        maxLevel: 1,
+        baseCost: 150000,
+        growth: 1,
+        getMaxLevelForLevel: () => 1,
+        formatCenter: (level) => (level >= 1 ? 'ACTIVE' : 'UNLOCK'),
+        formatPurchase: () => 'WALL JUMP UNLOCKED!'
     }
 };
 

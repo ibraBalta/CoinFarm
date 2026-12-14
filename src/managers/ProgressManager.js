@@ -15,7 +15,7 @@ const MUTE_STORAGE_KEY = 'jumpfarm_muted_v1';
 const PASSIVE_SAVE_INTERVAL_MS = 2000;
 
 // Augmenter cette valeur au fur et à mesure de l'ajout des étages (ex: 100)
-export const MAX_AVAILABLE_LEVEL = 2;
+export const MAX_AVAILABLE_LEVEL = 3;
 
 function clampUpgradeLevel(upgradeId, level, levelId) {
     const maxLv = getUpgradeMaxLevel(upgradeId, levelId);
@@ -57,6 +57,7 @@ export class ProgressManager {
 
         this.globalUpgrades = {
             dash_unlock: 0,
+            walljump_unlock: 0,
             clone_gold_global_50: 0
         };
     }
@@ -71,6 +72,10 @@ export class ProgressManager {
 
     get hasDash() {
         return (this.globalUpgrades.dash_unlock || 0) >= 1;
+    }
+
+    get hasWallJump() {
+        return (this.globalUpgrades.walljump_unlock || 0) >= 1;
     }
 
     get globalCloneGoldMultiplier() {
