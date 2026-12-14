@@ -135,6 +135,28 @@ export class ProgressManager {
         this.save(false);
     }
 
+    maxLevelUpgrades(levelId = 1, extraUpgradeIds = []) {
+        const id = Number(levelId) || 1;
+        const lvlState = this.ensureLevelState(id);
+        const targetIds = new Set(['gold_per_run', 'clone_count', 'clone_gold', ...extraUpgradeIds]);
+
+        targetIds.forEach((upgradeId) => {
+            const def = UPGRADE_DEFINITIONS[upgradeId];
+            if (!def) return;
+
+            const maxLv = getUpgradeMaxLevel(upgradeId, id);
+            const targetLv = Number.isFinite(maxLv) ? maxLv : 10;
+
+            if (def.scope === 'global' || def.scope === 'skill') {
+                this.globalUpgrades[upgradeId] = targetLv;
+            } else {
+                lvlState.upgrades[upgradeId] = targetLv;
+            }
+        });
+
+        this.save(false);
+    }
+
     snapshotLevelCloneTimers(levelId, activeClones) {
         const bestTimeMs = this.getBestTimeMs(levelId);
         const count = this.getCloneCount(levelId);

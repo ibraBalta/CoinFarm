@@ -30,6 +30,21 @@ export const LEVEL_UPGRADE_CONFIGS = {
         cloneMultMin: 0.1,
         cloneMultStep: 0.1
     },
+    2: {
+        maxLevel: 10,
+        maxLevelByUpgrade: {
+            clone_count: 20
+        },
+        minCost: 5000,
+        maxCost: 50000,
+        goldMin: 500,
+        goldMax: 5000,
+        goldCurveExp: 1,
+        clonesBase: 0,
+        clonesStep: 1,
+        cloneMultMin: 0.1,
+        cloneMultStep: 0.1
+    },
     default: {
         maxLevel: Infinity,
         minCost: null,
@@ -51,7 +66,7 @@ export function getLevelUpgradeConfig(levelId = 1) {
 
 export function getGoldPerRunValue(level, levelId = 1) {
     const cfg = getLevelUpgradeConfig(levelId);
-    const maxLv = cfg.maxLevel;
+    const maxLv = getUpgradeMaxLevel('gold_per_run', levelId);
     const lv = Math.max(0, Number.isFinite(maxLv) ? Math.min(maxLv, level) : level);
 
     if (Number.isFinite(maxLv) && cfg.goldMax !== null && cfg.goldMax !== undefined) {
@@ -66,15 +81,44 @@ export function getGoldPerRunValue(level, levelId = 1) {
 
 export function getCloneCountValue(level, levelId = 1) {
     const cfg = getLevelUpgradeConfig(levelId);
-    const maxLv = cfg.maxLevel;
+    const maxLv = getUpgradeMaxLevel('clone_count', levelId);
     const lv = Math.max(0, Number.isFinite(maxLv) ? Math.min(maxLv, level) : level);
+
+    if (
+        Number.isFinite(maxLv) &&
+        cfg.clonesMin !== null &&
+        cfg.clonesMin !== undefined &&
+        cfg.clonesMax !== null &&
+        cfg.clonesMax !== undefined
+    ) {
+        if (lv === 0) return cfg.clonesMin;
+        if (lv >= maxLv) return cfg.clonesMax;
+        const t = Math.pow(lv / maxLv, cfg.clonesCurveExp ?? 1);
+        return Math.round(cfg.clonesMin * Math.pow(cfg.clonesMax / cfg.clonesMin, t));
+    }
+
     return Math.max(0, (cfg.clonesBase ?? 0) + lv * (cfg.clonesStep ?? 1));
 }
 
 export function getCloneMultiplierValue(level, levelId = 1) {
     const cfg = getLevelUpgradeConfig(levelId);
-    const maxLv = cfg.maxLevel;
+    const maxLv = getUpgradeMaxLevel('clone_gold', levelId);
     const lv = Math.max(0, Number.isFinite(maxLv) ? Math.min(maxLv, level) : level);
+
+    if (
+        Number.isFinite(maxLv) &&
+        cfg.cloneMultMin !== null &&
+        cfg.cloneMultMin !== undefined &&
+        cfg.cloneMultMax !== null &&
+        cfg.cloneMultMax !== undefined
+    ) {
+        if (lv === 0) return cfg.cloneMultMin;
+        if (lv >= maxLv) return cfg.cloneMultMax;
+        const t = Math.pow(lv / maxLv, cfg.cloneMultCurveExp ?? 1);
+        const raw = cfg.cloneMultMin * Math.pow(cfg.cloneMultMax / cfg.cloneMultMin, t);
+        return Math.round(raw * 100) / 100;
+    }
+
     const raw = (cfg.cloneMultMin ?? 0.1) + lv * (cfg.cloneMultStep ?? 0.1);
     return Math.round(raw * 100) / 100;
 }
@@ -89,12 +133,12 @@ export const UPGRADE_DEFINITIONS = {
         getMaxLevelForLevel: (levelId) => getLevelUpgradeConfig(levelId).maxLevel,
         formatCenter: (level, levelId = 1) => {
             const maxLv = getUpgradeMaxLevel('gold_per_run', levelId);
-            const cur = getGoldPerRunValue(level, levelId);
+            const cur = formatGold(getGoldPerRunValue(level, levelId));
             if (level >= maxLv) return `+${cur}`;
-            const nxt = getGoldPerRunValue(level + 1, levelId);
+            const nxt = formatGold(getGoldPerRunValue(level + 1, levelId));
             return `+${cur} → +${nxt}`;
         },
-        formatPurchase: (nextLevel, levelId = 1) => `+${getGoldPerRunValue(nextLevel, levelId)} GOLD / RUN!`
+        formatPurchase: (nextLevel, levelId = 1) => `+${formatGold(getGoldPerRunValue(nextLevel, levelId))} GOLD / RUN!`
     },
     clone_count: {
         title: 'CLONES',
@@ -144,7 +188,7 @@ export const UPGRADE_DEFINITIONS = {
         title: 'DASH SKILL',
         scope: 'skill',
         maxLevel: 1,
-        baseCost: 12,
+        baseCost: 10000,
         growth: 1,
         getMaxLevelForLevel: () => 1,
         formatCenter: (level) => (level >= 1 ? 'ACTIVE' : 'UNLOCK'),
@@ -154,6 +198,12 @@ export const UPGRADE_DEFINITIONS = {
 
 export function getUpgradeMaxLevel(id, levelId = 1) {
     const def = UPGRADE_DEFINITIONS[id] || UPGRADE_DEFINITIONS.gold_per_run;
+    if (def.scope === 'level') {
+        const cfg = getLevelUpgradeConfig(levelId);
+        if (cfg.maxLevelByUpgrade && cfg.maxLevelByUpgrade[id] !== undefined) {
+            return cfg.maxLevelByUpgrade[id];
+        }
+    }
     if (typeof def.getMaxLevelForLevel === 'function') {
         return def.getMaxLevelForLevel(levelId);
     }

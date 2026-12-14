@@ -249,6 +249,22 @@ export class GameScene extends Phaser.Scene {
         }
     }
 
+    maxCurrentLevel() {
+        const levelId = this.currentLevelId;
+        const levelUpgradeIds = (this.currentLevelData?.platforms || [])
+            .filter((p) => p.type === 'upgrade_block' && p.id)
+            .map((p) => p.id);
+
+        this.progress.maxLevelUpgrades(levelId, levelUpgradeIds);
+        this.player?.unlockAbility('dash', this.progress.hasDash);
+        this.syncClones(true);
+        this.refreshAllUI();
+
+        if (this.player) {
+            this.spawnCelebrationText(this.player.x, this.player.y - 54, `⬆️ LEVEL ${levelId} MAXED!`, '#c4b5fd');
+        }
+    }
+
     isCampaignMap(level = this.currentLevelData) {
         return Boolean(level && level.hub && (!this.levelEditor || !this.levelEditor.isEditorActive));
     }
@@ -443,6 +459,18 @@ export class GameScene extends Phaser.Scene {
 
     refreshAllUI() {
         this.hud?.refreshAll();
+        this.upgradeBlocks?.forEach((ub) => {
+            const lvl = this.progress.getUpgradeLevel(ub.upgradeId, ub.levelId);
+            ub.refreshInfo(lvl, this.progress.gold);
+        });
+        if (this.recordScreen) {
+            const lvlId = this.currentLevelId;
+            this.recordScreen.updateData(
+                this.progress.getBestTimeMs(lvlId),
+                this.progress.getCloneGoldPerRun(lvlId),
+                this.progress.getGoldPerRun(lvlId)
+            );
+        }
     }
 
     addGold(amount, popHud = true) {

@@ -136,6 +136,15 @@ export class DevToolsPanel {
         this.dropdownWrapper.appendChild(this.dropdownMenu);
         this.dropdownWrapper.appendChild(this.dropdownTrigger);
 
+        this.maxLevelBtn = makeBtn('⬆️ Max Current Level', '#4c1d95', '#ddd6fe', '#8b5cf6');
+        this.maxLevelBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (this.scene.maxCurrentLevel) {
+                this.scene.maxCurrentLevel();
+            }
+            this.releaseFocus();
+        });
+
         this.unlockBtn = makeBtn('🔓 Unlock All Levels', '#312e81', '#c7d2fe', '#6366f1');
         this.unlockBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -175,6 +184,7 @@ export class DevToolsPanel {
         });
 
         this.container.appendChild(this.dropdownWrapper);
+        this.container.appendChild(this.maxLevelBtn);
         this.container.appendChild(this.unlockBtn);
         this.container.appendChild(this.resetBtn);
         this.container.appendChild(this.goldBtn);
