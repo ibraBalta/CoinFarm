@@ -17,6 +17,31 @@ const PASSIVE_SAVE_INTERVAL_MS = 2000;
 // Augmenter cette valeur au fur et à mesure de l'ajout des étages (ex: 100)
 export const MAX_AVAILABLE_LEVEL = 3;
 
+export function computeNextClonePhase(existingPhases, durationMs) {
+    if (!durationMs || durationMs <= 0 || existingPhases.length === 0) {
+        return 0;
+    }
+
+    const sorted = existingPhases
+        .map((p) => ((p % durationMs) + durationMs) % durationMs)
+        .sort((a, b) => a - b);
+
+    let bestGap = -1;
+    let bestStart = 0;
+
+    for (let i = 0; i < sorted.length; i++) {
+        const current = sorted[i];
+        const next = i + 1 < sorted.length ? sorted[i + 1] : sorted[0] + durationMs;
+        const gap = next - current;
+        if (gap > bestGap) {
+            bestGap = gap;
+            bestStart = current;
+        }
+    }
+
+    return (bestStart + bestGap * 0.5) % durationMs;
+}
+
 function clampUpgradeLevel(upgradeId, level, levelId) {
     const maxLv = getUpgradeMaxLevel(upgradeId, levelId);
     const num = Math.max(0, Math.floor(Number(level) || 0));
@@ -175,14 +200,22 @@ export class ProgressManager {
             return;
         }
 
-        const intervalMs = bestTimeMs / count;
+        const phases = [];
         const timers = [];
+
         for (let i = 0; i < count; i++) {
             const c = activeClones?.[i];
             if (c && c.activeRun) {
-                timers.push(c.waitingToStart ? -c.startDelayMs : c.elapsedMs);
+                const signedTimer = c.waitingToStart ? -c.startDelayMs : c.elapsedMs;
+                timers.push(signedTimer);
+                const phase = signedTimer < 0
+                    ? (bestTimeMs - ((-signedTimer) % bestTimeMs)) % bestTimeMs
+                    : signedTimer % bestTimeMs;
+                phases.push(phase);
             } else {
-                timers.push(-i * intervalMs);
+                const nextPhase = computeNextClonePhase(phases, bestTimeMs);
+                phases.push(nextPhase);
+                timers.push(nextPhase > 0 ? -(bestTimeMs - nextPhase) : 0);
             }
         }
         this.cloneTimersByLevel[levelId] = timers;
@@ -194,8 +227,27 @@ export class ProgressManager {
         if (!bestTimeMs || bestTimeMs <= 0 || count <= 0) return [];
 
         const existing = this.cloneTimersByLevel[levelId];
-        if (Array.isArray(existing) && existing.length === count) {
-            return existing;
+        if (Array.isArray(existing) && existing.length > 0) {
+            if (existing.length === count) {
+                return existing;
+            }
+            if (existing.length > count) {
+                const trimmed = existing.slice(0, count);
+                this.cloneTimersByLevel[levelId] = trimmed;
+                return trimmed;
+            }
+            // Conserve les clones existants et ajoute les nouveaux dans les créneaux libres
+            const extended = existing.slice();
+            const phases = extended.map((t) => (
+                t < 0 ? (bestTimeMs - ((-t) % bestTimeMs)) % bestTimeMs : t % bestTimeMs
+            ));
+            while (extended.length < count) {
+                const nextPhase = computeNextClonePhase(phases, bestTimeMs);
+                phases.push(nextPhase);
+                extended.push(nextPhase > 0 ? -(bestTimeMs - nextPhase) : 0);
+            }
+            this.cloneTimersByLevel[levelId] = extended;
+            return extended;
         }
 
         const intervalMs = bestTimeMs / count;

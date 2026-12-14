@@ -48,12 +48,12 @@ export const LEVEL_UPGRADE_CONFIGS = {
     3: {
         maxLevel: 10,
         maxLevelByUpgrade: {
-            clone_count: 20
+            clone_count: 30
         },
-        minCost: 75000,
-        maxCost: 750000,
-        goldMin: 7500,
-        goldMax: 75000,
+        minCost: 100000,
+        maxCost: 1000000,
+        goldMin: 5000,
+        goldMax: 50000,
         goldCurveExp: 1,
         clonesBase: 0,
         clonesStep: 1,
@@ -213,7 +213,7 @@ export const UPGRADE_DEFINITIONS = {
         title: 'WALL JUMP',
         scope: 'skill',
         maxLevel: 1,
-        baseCost: 150000,
+        baseCost: 200000,
         growth: 1,
         getMaxLevelForLevel: () => 1,
         formatCenter: (level) => (level >= 1 ? 'ACTIVE' : 'UNLOCK'),

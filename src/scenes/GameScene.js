@@ -6,7 +6,7 @@ import { LEVEL_2 } from '../levels/level2.js';
 import { LEVEL_3 } from '../levels/level3.js';
 import { cgSDK } from '../sdk/crazygames.js';
 import { soundFX } from '../audio/SoundFX.js';
-import { ProgressManager, MAX_AVAILABLE_LEVEL } from '../managers/ProgressManager.js';
+import { ProgressManager, MAX_AVAILABLE_LEVEL, computeNextClonePhase } from '../managers/ProgressManager.js';
 import { LevelBuilder } from '../world/LevelBuilder.js';
 import { GameHUD } from '../ui/GameHUD.js';
 import { LevelEditor } from '../devtools/LevelEditor.js'; // DEVTOOL
@@ -263,7 +263,7 @@ export class GameScene extends Phaser.Scene {
         this.progress.maxLevelUpgrades(levelId, levelUpgradeIds);
         this.player?.unlockAbility('dash', this.progress.hasDash);
         this.player?.unlockAbility('wallJump', this.progress.hasWallJump);
-        this.syncClones(true);
+        this.syncClones(false);
         this.refreshAllUI();
 
         if (this.player) {
@@ -453,14 +453,36 @@ export class GameScene extends Phaser.Scene {
                 }
             }
         } else {
+            // Conserve les clones déjà en course et insère les nouveaux à la fin des créneaux libres
+            const activePhases = [];
             for (let i = 0; i < count; i++) {
                 const c = this.clones[i];
-                if (c.activeRun && !c.waitingToStart) {
-                    c.setVisible(true);
-                    c.groundShadow.setVisible(true);
+                if (c.activeRun && c.durationMs === levelBestTime) {
+                    const phase = c.waitingToStart
+                        ? (levelBestTime - (c.startDelayMs % levelBestTime)) % levelBestTime
+                        : c.elapsedMs % levelBestTime;
+                    activePhases.push(phase);
+
+                    if (!c.waitingToStart) {
+                        const onScreen = c.isInCameraView();
+                        c.setVisible(onScreen);
+                        c.groundShadow.setVisible(onScreen);
+                    }
+                }
+            }
+
+            for (let i = 0; i < count; i++) {
+                const c = this.clones[i];
+                if (!c.activeRun || c.durationMs !== levelBestTime) {
+                    const nextPhase = computeNextClonePhase(activePhases, levelBestTime);
+                    activePhases.push(nextPhase);
+                    const startDelayMs = nextPhase > 0 ? levelBestTime - nextPhase : 0;
+                    c.setRun(levelRecording, levelBestTime, startDelayMs);
                 }
             }
         }
+
+        this.progress.snapshotLevelCloneTimers(levelId, this.clones);
     }
 
     refreshAllUI() {
@@ -566,7 +588,7 @@ export class GameScene extends Phaser.Scene {
         ub.tryHitFromBelow(this.progress.gold, (cost, nextLevel) => {
             this.progress.applyUpgrade(ub.upgradeId, cost, nextLevel, ub.levelId);
             if (ub.upgradeId === 'clone_count') {
-                this.syncClones(true);
+                this.syncClones(false);
             } else if (ub.upgradeId === 'dash_unlock') {
                 this.player.unlockAbility('dash', this.progress.hasDash);
             } else if (ub.upgradeId === 'walljump_unlock') {
@@ -836,7 +858,7 @@ export class GameScene extends Phaser.Scene {
         }
 
         const left = this.keys.leftArrow.isDown || this.keys.a.isDown || this.keys.q.isDown || touch.left;
-        const right = this.keys.rightArrow.isDown || this.keys.d.isDown || this.keys.right;
+        const right = this.keys.rightArrow.isDown || this.keys.d.isDown || touch.right;
         const jumpDown = this.keys.upArrow.isDown || this.keys.w.isDown || this.keys.z.isDown || touch.jump;
         const dashJustPressed = Phaser.Input.Keyboard.JustDown(this.keys.space)
             || Phaser.Input.Keyboard.JustDown(this.keys.shift)
