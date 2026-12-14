@@ -29,9 +29,12 @@ export const PLAYER_CONFIG = {
     wallJumpForceXChocolate: 335,
     wallJumpForceYChocolate: -655,
 
-    // Vitesses & Frictions par surface (identiques sur les 4 faces)
+    // Vitesses & Frictions par surface (glisse infinie naturelle sur glace)
     iceMaxRunSpeed: 340,
-    iceMaxSlideSpeed: 640,
+    iceMaxSlideSpeed: Infinity,
+    iceRunAccel: 720,
+    iceBrakeAccel: 1080,
+    iceClimbAccel: 940,
     surfaceFrictions: {
         block: 0.5,
         chocolate: 1.0,
@@ -39,7 +42,7 @@ export const PLAYER_CONFIG = {
         ice: 0.0
     },
     maxWalkableSlopeDeg: 48,
-    maxIceSlopeDeg: 34,
+    maxIceSlopeDeg: 42,
     maxChocolateSlopeDeg: 75,
 
     // Hitbox capsule du personnage (pieds alignés à y = 0)
