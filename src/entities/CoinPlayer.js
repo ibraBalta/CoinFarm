@@ -80,9 +80,13 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         this.scaleYVisual = 1;
         this.coinTilt = 0;
         this.shimmerPhase = 0;
+        this.afterimages = [];
 
         this.groundShadow = scene.add.graphics();
         this.groundShadow.setDepth(4);
+
+        this.afterimageGraphics = scene.add.graphics();
+        this.afterimageGraphics.setDepth(9);
 
         this.setDepth(10);
         this.visualRoot = scene.add.container(0, 0);
@@ -106,7 +110,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         this.dustEmitter.setDepth(9);
 
         this.drawCoinBody(0);
-        this.drawCartoonLegs(0, 0, 0, false, 0);
+        this.drawCartoonLegs({ swing: 0, lift: 0 }, { swing: 0, lift: 0 }, 0, 0, false, 0);
     }
 
     get isDashing() {
@@ -227,6 +231,8 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         this.scaleXVisual = 1;
         this.scaleYVisual = 1;
         this.coinTilt = 0;
+        this.afterimages = [];
+        if (this.afterimageGraphics) this.afterimageGraphics.clear();
         this.surfaceType = 'block';
         this.surfaceFriction = 0.5;
         this.surfaceSlopeDeg = 0;
@@ -395,13 +401,22 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
             this.tryStartDash(moveDir);
         }
 
-        // Traînée visuelle pendant le Dash
+        // Traînée visuelle et fantômes pendant le Dash
         if (this.isDashing) {
             this.dashTrailAccumMs += dtMs;
-            if (this.dashTrailAccumMs >= 26) {
+            if (this.dashTrailAccumMs >= 22) {
                 this.dashTrailAccumMs = 0;
                 this.dustEmitter.setParticleTint([0x34d399, 0xfef08a]);
                 this.dustEmitter.emitParticleAt(this.x, this.y - 26, 2);
+                this.afterimages.push({
+                    x: this.x,
+                    y: this.y - 44,
+                    turnAngle: this.turnAngle,
+                    tilt: this.coinTilt,
+                    scaleX: this.scaleXVisual,
+                    scaleY: this.scaleYVisual,
+                    alpha: 0.45
+                });
             }
         }
 
@@ -426,6 +441,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
 
         this.syncArcadeBody();
         this.animate(totalDt, this.isGrounded, referenceSpeed);
+        this.updateAfterimages(totalDt);
         this.updateGroundShadow(platforms);
     }
 
@@ -940,6 +956,35 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         this.dustEmitter.emitParticleAt(this.x, this.y - 2, count);
     }
 
+    updateAfterimages(dt) {
+        const g = this.afterimageGraphics;
+        g.clear();
+
+        if (this.afterimages.length === 0) return;
+
+        for (let i = this.afterimages.length - 1; i >= 0; i--) {
+            const img = this.afterimages[i];
+            img.alpha -= dt * 3.2;
+            if (img.alpha <= 0) {
+                this.afterimages.splice(i, 1);
+                continue;
+            }
+
+            const turnAbs = Math.abs(img.turnAngle);
+            const rx = (11 + 7.5 * turnAbs) * img.scaleX;
+            const ry = 21 * img.scaleY;
+
+            g.save();
+            g.translateCanvas(img.x, img.y);
+            g.rotateCanvas(img.tilt);
+            g.fillStyle(0x34d399, img.alpha * 0.55);
+            g.fillEllipse(0, 0, rx * 2, ry * 2);
+            g.lineStyle(2, 0xfef08a, img.alpha * 0.75);
+            g.strokeEllipse(0, 0, rx * 2, ry * 2);
+            g.restore();
+        }
+    }
+
     updateGroundShadow(platforms) {
         this.groundShadow.clear();
 
@@ -974,8 +1019,9 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
 
         const clampedDist = Math.max(0, distance);
         const factor = 1 - clampedDist / 300;
-        const shadowWidth = 38 * (0.35 + 0.65 * factor);
-        const shadowAlpha = 0.35 * factor * factor;
+        const speedSquash = 1 - Math.min(0.18, Math.abs(this.vx) / 2500);
+        const shadowWidth = 40 * (0.35 + 0.65 * factor) * speedSquash;
+        const shadowAlpha = 0.36 * factor * factor;
 
         this.groundShadow.fillStyle(0x180408, shadowAlpha);
         this.groundShadow.fillEllipse(this.x, closestGroundY + 1, shadowWidth, 7);
@@ -993,25 +1039,26 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         this.scaleYVisual = Phaser.Math.Linear(this.scaleYVisual, 1, fastLerp);
         this.turnAngle = Phaser.Math.Linear(this.turnAngle, this.facing, turnLerp);
 
+        const airPitch = !isGrounded ? Phaser.Math.Clamp(-vy / 2600, -0.14, 0.14) * this.turnAngle : 0;
         const targetTilt = this.isDashing
             ? this.dashDir * 0.38
-            : Phaser.Math.Clamp((vx / this.config.moveSpeed) * 0.22, -0.35, 0.35);
+            : Phaser.Math.Clamp((vx / this.config.moveSpeed) * 0.22 + airPitch, -0.36, 0.36);
         this.coinTilt = Phaser.Math.Linear(this.coinTilt, targetTilt, fastLerp);
-        this.shimmerPhase += dt * 2.2;
+        this.shimmerPhase += dt * 2.6;
 
         let bobOffset = 0;
-        let backCycle = 0;
-        let frontCycle = Math.PI;
+        let backLeg = { swing: 0, lift: 0 };
+        let frontLeg = { swing: 0, lift: 0 };
         let legLift = 0;
 
         if (this.isDashing) {
-            backCycle = -0.85 * this.turnAngle;
-            frontCycle = 0.85 * this.turnAngle;
+            backLeg = { swing: 0.85, lift: 0.35 };
+            frontLeg = { swing: -0.85, lift: 0.35 };
             legLift = -3;
         } else if (!isGrounded) {
             const airFactor = Phaser.Math.Clamp(vy / 750, -1, 1);
-            backCycle = -0.65 * this.turnAngle + airFactor * 0.35 * this.turnAngle;
-            frontCycle = 0.55 * this.turnAngle - airFactor * 0.25 * this.turnAngle;
+            backLeg = { swing: 0.65 - airFactor * 0.3, lift: 0.45 };
+            frontLeg = { swing: -0.55 + airFactor * 0.25, lift: 0.35 };
             legLift = vy < 0 ? -4 : 1;
         } else if (speedRatio > 0.05) {
             const strideFreq = this.surfaceType === 'ice'
@@ -1020,19 +1067,28 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
                     ? 7 + speedRatio * 6
                     : 10 + speedRatio * 11;
             this.walkCycle += dt * strideFreq;
-            backCycle = Math.sin(this.walkCycle) * speedRatio;
-            frontCycle = Math.sin(this.walkCycle + Math.PI) * speedRatio;
+
+            const backPhase = this.walkCycle;
+            const frontPhase = this.walkCycle + Math.PI;
+
+            backLeg = {
+                swing: Math.sin(backPhase) * speedRatio,
+                lift: Math.max(0, Math.cos(backPhase)) * speedRatio
+            };
+            frontLeg = {
+                swing: Math.sin(frontPhase) * speedRatio,
+                lift: Math.max(0, Math.cos(frontPhase)) * speedRatio
+            };
+
             bobOffset = -(1 - Math.cos(this.walkCycle * 2)) * 2.4 * speedRatio;
         } else {
             this.idleCycle += dt * 3.6;
             bobOffset = Math.sin(this.idleCycle) * 1.8;
-            backCycle = 0;
-            frontCycle = 0;
         }
 
         this.visualRoot.setScale(this.scaleXVisual, this.scaleYVisual);
         this.drawCoinBody(bobOffset);
-        this.drawCartoonLegs(backCycle, frontCycle, legLift, !isGrounded || this.isDashing, speedRatio);
+        this.drawCartoonLegs(backLeg, frontLeg, bobOffset, legLift, !isGrounded || this.isDashing, speedRatio);
     }
 
     drawCoinBody(bobOffset) {
@@ -1043,54 +1099,121 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         const turnAbs = Math.abs(this.turnAngle);
         const radiusX = 11 + 7.5 * turnAbs;
         const radiusY = 21;
-        const edgeThickness = -5.5 * this.turnAngle;
+        const edgeThickness = -5.8 * this.turnAngle;
 
         g.save();
         g.translateCanvas(0, centerY);
         g.rotateCanvas(this.coinTilt);
 
-        g.fillStyle(0xb45309, 1);
+        // Aura énergétique subtile pendant le Dash
+        if (this.isDashing) {
+            g.fillStyle(0x34d399, 0.25);
+            g.fillEllipse(edgeThickness * 0.5, 0, (radiusX + 5) * 2, (radiusY + 5) * 2);
+        }
+
+        // 1. Tranche 3D métallique (épaisseur de la pièce)
+        g.fillStyle(0x92400e, 1);
         g.fillEllipse(edgeThickness, 0, radiusX * 2, radiusY * 2);
+
+        // Reflet chaud sur la tranche
+        g.fillStyle(0xd97706, 0.75);
+        g.fillEllipse(edgeThickness * 0.85, -3, (radiusX - 1.5) * 2, (radiusY - 4) * 2);
+
+        // Stries (cannelures) sur la tranche de la pièce
+        if (Math.abs(edgeThickness) > 1.2) {
+            g.lineStyle(1.4, 0x451a03, 0.55);
+            for (let i = -3; i <= 3; i++) {
+                const ry = i * 4.6;
+                const edgeAtY = Math.sqrt(Math.max(0, 1 - (ry / radiusY) ** 2));
+                const sx = (edgeThickness < 0 ? -radiusX : radiusX) * edgeAtY;
+                g.beginPath();
+                g.moveTo(sx, ry);
+                g.lineTo(sx + edgeThickness * 0.9, ry);
+                g.strokePath();
+            }
+        }
 
         g.lineStyle(2.8, 0x18181b, 1);
         g.strokeEllipse(edgeThickness, 0, radiusX * 2, radiusY * 2);
 
+        // 2. Corps principal de la face avant (or satiné)
         g.fillStyle(0xf59e0b, 1);
         g.fillEllipse(0, 0, radiusX * 2, radiusY * 2);
 
+        // Dégradé supérieur lumineux (volume sphérique/cylindrique)
         g.fillStyle(0xfbbf24, 1);
-        g.fillEllipse(0, 0, (radiusX - 3) * 2, (radiusY - 3) * 2);
+        g.fillEllipse(0, -1.5, (radiusX - 1.8) * 2, (radiusY - 2.2) * 2);
 
-        g.lineStyle(2, this.isDashing ? 0x34d399 : 0xfef08a, 0.95);
-        g.strokeEllipse(0, 0, radiusX * 2 - 2.5, radiusY * 2 - 2.5);
+        g.fillStyle(0xfde047, 0.65);
+        g.fillEllipse(-1.5 * this.turnAngle, -6.5, (radiusX - 4.5) * 2, (radiusY - 9.5) * 2);
 
+        // 3. Listel interne en relief (biseau haut sombre / biseau bas lumineux)
+        const innerRx = radiusX - 3.2;
+        const innerRy = radiusY - 3.2;
+
+        g.lineStyle(2.2, 0xb45309, 0.7);
+        g.strokeEllipse(0, -0.7, innerRx * 2, innerRy * 2);
+
+        g.lineStyle(2, this.isDashing ? 0x34d399 : 0xfef9c3, 0.95);
+        g.strokeEllipse(0, 0.6, innerRx * 2, innerRy * 2);
+
+        // Contour extérieur encré net
         g.lineStyle(2.8, 0x18181b, 1);
         g.strokeEllipse(0, 0, radiusX * 2, radiusY * 2);
 
-        const emblemW = Math.max(2.6, 4.6 * turnAbs);
-        g.fillStyle(0xb45309, 0.95);
-        g.fillRoundedRect(-emblemW / 2, -9.5, emblemW, 19, 2.2);
-        g.fillStyle(0xfef9c3, 0.85);
-        g.fillRoundedRect(-emblemW / 2 + 1, -8.5, Math.max(1.2, emblemW * 0.45), 17, 1);
+        // 4. Emblème central biseauté (fente de pièce iconique)
+        const emblemW = Math.max(2.8, 5.2 * turnAbs);
+        const emblemH = 19.5;
+        const embX = -emblemW / 2;
+        const embY = -emblemH / 2;
 
-        const shimmerShift = Math.sin(this.shimmerPhase) * 2;
-        g.fillStyle(0xffffff, 0.38);
+        // Ombre portée interne de l'emblème
+        g.fillStyle(0x92400e, 0.95);
+        g.fillRoundedRect(embX, embY, emblemW, emblemH, 2.4);
+
+        // Biseau lumineux sur le côté opposé à la lumière
+        g.fillStyle(0xfef08a, 0.92);
+        const highlightW = Math.max(1.2, emblemW * 0.42);
+        const highlightX = this.turnAngle >= 0 ? embX + emblemW - highlightW - 0.5 : embX + 0.5;
+        g.fillRoundedRect(highlightX, embY + 1, highlightW, emblemH - 2, 1.4);
+
+        // 5. Reflet spéculaire glissant (strictement contenu dans la pièce)
+        const shimmerShift = Math.sin(this.shimmerPhase) * 2.2;
+        const maxShimmerX = Math.max(2, radiusX - 4.5);
+        const sLeft = Phaser.Math.Clamp((-5.5 + shimmerShift) * turnAbs, -maxShimmerX, maxShimmerX);
+        const sTopRight = Phaser.Math.Clamp((-1.2 + shimmerShift) * turnAbs, -maxShimmerX, maxShimmerX);
+        const sBotRight = Phaser.Math.Clamp((4.2 + shimmerShift) * turnAbs, -maxShimmerX, maxShimmerX);
+        const sBotLeft = Phaser.Math.Clamp((0 + shimmerShift) * turnAbs, -maxShimmerX, maxShimmerX);
+
+        g.fillStyle(0xffffff, 0.42);
         g.beginPath();
-        g.moveTo((-6 + shimmerShift) * turnAbs, -14);
-        g.lineTo((-1.5 + shimmerShift) * turnAbs, -15);
-        g.lineTo((4.5 + shimmerShift) * turnAbs, 14);
-        g.lineTo((0 + shimmerShift) * turnAbs, 15);
+        g.moveTo(sLeft, -14.5);
+        g.lineTo(sTopRight, -15.5);
+        g.lineTo(sBotRight, 14.5);
+        g.lineTo(sBotLeft, 15.5);
         g.closePath();
         g.fillPath();
+
+        // Point d'éclat brillant en haut de la pièce
+        if (turnAbs > 0.35) {
+            const glintPulse = 0.65 + 0.35 * Math.sin(this.shimmerPhase * 1.8);
+            g.fillStyle(0xffffff, 0.85 * glintPulse);
+            g.fillEllipse(-4.5 * this.turnAngle, -12.5, 3.6 * turnAbs, 2.1);
+        }
 
         g.restore();
     }
 
-    drawCartoonLegs(backSwing, frontSwing, legLift, isAirborne, speedRatio) {
+    drawCartoonLegs(backLeg, frontLeg, bobOffset, legLift, isAirborne, speedRatio) {
+        const backState = typeof backLeg === 'object' ? backLeg : { swing: backLeg, lift: 0 };
+        const frontState = typeof frontLeg === 'object' ? frontLeg : { swing: frontLeg, lift: 0 };
+
+        // Hanches inversées pour la perspective 3/4, ancrées dans le bas de la pièce
         this.drawCartoonLimb(
             this.backLegGraphics,
-            -5.5 * this.turnAngle,
-            backSwing,
+            3.2 * this.turnAngle,
+            backState,
+            bobOffset,
             legLift,
             isAirborne,
             speedRatio,
@@ -1098,8 +1221,9 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         );
         this.drawCartoonLimb(
             this.frontLegGraphics,
-            5.5 * this.turnAngle,
-            frontSwing,
+            -3.2 * this.turnAngle,
+            frontState,
+            bobOffset,
             legLift,
             isAirborne,
             speedRatio,
@@ -1107,26 +1231,39 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         );
     }
 
-    drawCartoonLimb(g, hipX, swing, liftY, isAirborne, speedRatio, isBack) {
+    drawCartoonLimb(g, hipLocalX, legState, bobOffset, liftY, isAirborne, speedRatio, isBack) {
         g.clear();
 
-        const hipY = -24 + liftY;
-        const baseAnkleY = -6 + liftY;
+        const swing = legState.swing || 0;
+        const lift = legState.lift || 0;
 
-        const strideX = swing * 12.5;
+        // Calcul de la hanche dans le repère de la pièce (+18 px sous le centre, soit 3 px à l'intérieur du bord bas)
+        // Garantit 0 trou entre la pièce et les jambes quel que soit bobOffset ou coinTilt
+        const coinCenterY = -44 + bobOffset;
+        const hipLocalY = 18.0;
+        const cosT = Math.cos(this.coinTilt);
+        const sinT = Math.sin(this.coinTilt);
+
+        const hipX = hipLocalX * cosT - hipLocalY * sinT;
+        const hipY = coinCenterY + hipLocalX * sinT + hipLocalY * cosT + liftY;
+
+        const baseAnkleY = -6 + liftY;
+        const strideX = swing * this.turnAngle * 13;
         const stepLift = isAirborne
             ? -Math.abs(swing) * 3.5
-            : Math.max(0, -swing * this.facing) * 6.5 * speedRatio;
+            : lift * 7.5;
 
         const ankleX = hipX + strideX;
         const ankleY = baseAnkleY - stepLift;
 
         const kneeBendDir = this.turnAngle;
-        const bendAmount = isAirborne ? 7.5 : 4.5 + speedRatio * 4.5;
+        const bendAmount = isAirborne
+            ? 7.5
+            : 4.2 + speedRatio * 3.0 + lift * 4.2;
         const ctrlX = (hipX + ankleX) * 0.5 + kneeBendDir * bendAmount;
-        const ctrlY = (hipY + ankleY) * 0.5 - 1.5;
+        const ctrlY = (hipY + ankleY) * 0.5 - (lift > 0.05 ? 2.5 : 1.0);
 
-        const segments = 8;
+        const segments = 10;
         const points = [];
         for (let i = 0; i <= segments; i++) {
             const t = i / segments;
@@ -1136,7 +1273,8 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
             points.push({ x: px, y: py });
         }
 
-        g.lineStyle(7.2, 0x18181b, 1);
+        // Contour noir de la jambe
+        g.lineStyle(7.6, 0x18181b, 1);
         g.beginPath();
         g.moveTo(points[0].x, points[0].y);
         for (let i = 1; i < points.length; i++) {
@@ -1144,7 +1282,8 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         }
         g.strokePath();
 
-        g.lineStyle(3.4, isBack ? 0x27272a : 0x3f3f46, 1);
+        // Intérieur de la jambe (teinte légèrement plus sombre à l'arrière pour la profondeur)
+        g.lineStyle(3.8, isBack ? 0x27272a : 0x3f3f46, 1);
         g.beginPath();
         g.moveTo(points[0].x, points[0].y);
         for (let i = 1; i < points.length; i++) {
@@ -1152,36 +1291,72 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         }
         g.strokePath();
 
+        // Fin reflet de volume sur l'avant de la jambe
+        g.lineStyle(1.3, isBack ? 0x52525b : 0x71717a, 0.7);
+        g.beginPath();
+        g.moveTo(points[1].x + this.turnAngle * 0.8, points[1].y);
+        for (let i = 2; i < points.length - 1; i++) {
+            g.lineTo(points[i].x + this.turnAngle * 0.8, points[i].y);
+        }
+        g.strokePath();
+
+        // Chaussure / basket cartoon
         const shoeDir = this.turnAngle;
         const shoeTilt = isAirborne
-            ? swing * 0.35
-            : -stepLift * 0.045 * shoeDir;
+            ? swing * 0.35 * shoeDir
+            : (-lift * 0.22 + (lift <= 0.05 ? swing * 0.12 : 0)) * shoeDir;
 
         g.save();
         g.translateCanvas(ankleX, ankleY + 1);
         g.rotateCanvas(shoeTilt);
 
-        const shoeX = -5 + 3.5 * shoeDir;
-        const shoeW = 14.5;
-        const shoeH = 8.2;
+        const shoeX = -5.2 + 3.5 * shoeDir;
+        const shoeW = 15.2;
+        const shoeH = 8.6;
 
+        // Col / chaussette de la basket à la cheville
+        g.fillStyle(isBack ? 0xe5e7eb : 0xffffff, 1);
+        g.fillRoundedRect(-3.8, -5.2, 7.6, 4.2, 2);
+        g.lineStyle(2, 0x18181b, 1);
+        g.strokeRoundedRect(-3.8, -5.2, 7.6, 4.2, 2);
+
+        // Corps de la basket
         g.fillStyle(isBack ? 0xd97706 : 0xfef3c7, 1);
-        g.fillRoundedRect(shoeX, -3, shoeW, shoeH, { tl: 4, tr: 6, bl: 2.5, br: 2.5 });
+        g.fillRoundedRect(shoeX, -3, shoeW, shoeH, { tl: 4.5, tr: 6.5, bl: 2.5, br: 2.5 });
 
-        g.fillStyle(0xffffff, 1);
-        g.fillRoundedRect(shoeX, 2.5, shoeW, 2.8, 1.5);
+        // Semelle extérieure blanche épaisse
+        g.fillStyle(isBack ? 0xe5e7eb : 0xffffff, 1);
+        g.fillRoundedRect(shoeX, 2.6, shoeW, 3.0, 1.5);
 
-        g.fillStyle(0xffffff, 0.75);
-        g.fillEllipse(shoeX + shoeW * 0.5 + 3.2 * shoeDir, -0.5, 4.2, 2.2);
+        // Liseré de semelle
+        g.lineStyle(1.2, 0x71717a, 0.65);
+        g.beginPath();
+        g.moveTo(shoeX + 1, 2.6);
+        g.lineTo(shoeX + shoeW - 1, 2.6);
+        g.strokePath();
 
+        // Reflet brillant sur le bout (toe cap)
+        g.fillStyle(0xffffff, isBack ? 0.45 : 0.85);
+        g.fillEllipse(shoeX + shoeW * 0.5 + 3.4 * shoeDir, -0.5, 4.6, 2.3);
+
+        // Petits lacets / bandes sur le coup-de-pied
+        g.lineStyle(1.6, 0x18181b, 0.85);
+        const laceX = shoeX + shoeW * 0.5 - 0.8 * shoeDir;
+        g.beginPath();
+        g.moveTo(laceX, -2.5);
+        g.lineTo(laceX + 1.4 * shoeDir, -0.6);
+        g.strokePath();
+
+        // Contour encré de la chaussure
         g.lineStyle(2.4, 0x18181b, 1);
-        g.strokeRoundedRect(shoeX, -3, shoeW, shoeH, { tl: 4, tr: 6, bl: 2.5, br: 2.5 });
+        g.strokeRoundedRect(shoeX, -3, shoeW, shoeH, { tl: 4.5, tr: 6.5, bl: 2.5, br: 2.5 });
 
         g.restore();
     }
 
     preDestroy() {
         if (this.groundShadow) this.groundShadow.destroy();
+        if (this.afterimageGraphics) this.afterimageGraphics.destroy();
         if (this.dustEmitter) this.dustEmitter.destroy();
         super.preDestroy();
     }
