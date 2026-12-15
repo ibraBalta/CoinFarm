@@ -15,6 +15,10 @@ import { DevToolsPanel } from '../devtools/DevToolsPanel.js'; // DEVTOOL
 
 const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 3));
 
+// Décalage du suivi caméra (un Y légèrement négatif centre le joueur et montre davantage le sol)
+const CAMERA_FOLLOW_OFFSET_X = -50;
+const CAMERA_FOLLOW_OFFSET_Y = 100;
+
 export class GameScene extends Phaser.Scene {
     constructor() {
         super('GameScene');
@@ -286,7 +290,8 @@ export class GameScene extends Phaser.Scene {
         if (!this.player || this.player.x < hub.entryX) {
             return hubH;
         }
-        const floorMargin = hubH - 580;
+        // Laisse voir ~375px de sol/plateformes sous le joueur dans les grands niveaux tout en respectant worldHeight
+        const floorMargin = level.cameraFloorMargin ?? Math.round(hubH * 0.52);
         return Math.max(hubH, Math.min(level.worldHeight, Math.round(this.player.y + floorMargin)));
     }
 
@@ -526,7 +531,7 @@ export class GameScene extends Phaser.Scene {
         this.cameras.main.setBounds(0, 0, level.worldWidth, activeHeight);
         if (level.worldWidth > this.scale.width || level.worldHeight > this.scale.height) {
             this.cameras.main.startFollow(this.player, false, 0.14, 0.14);
-            this.cameras.main.setFollowOffset(-50, 30);
+            this.cameras.main.setFollowOffset(CAMERA_FOLLOW_OFFSET_X, CAMERA_FOLLOW_OFFSET_Y);
         } else {
             this.cameras.main.stopFollow();
             this.cameras.main.setScroll(0, 0);
