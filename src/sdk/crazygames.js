@@ -11,19 +11,29 @@ class CrazyGamesManager {
         };
     }
 
+    _withTimeout(promise, timeoutMs) {
+        let timerId = null;
+        const timeoutPromise = new Promise((_, reject) => {
+            timerId = setTimeout(() => reject(new Error('SDK timeout')), timeoutMs);
+        });
+        return Promise.race([promise, timeoutPromise]).finally(() => {
+            if (timerId !== null) clearTimeout(timerId);
+        });
+    }
+
     async init() {
         if (!window.CrazyGames || !window.CrazyGames.SDK) {
             this.isEnabled = false;
             return false;
         }
         try {
-            await window.CrazyGames.SDK.init();
+            await this._withTimeout(window.CrazyGames.SDK.init(), 3500);
             const env = window.CrazyGames.SDK.environment;
             this.isEnabled = env !== 'disabled';
 
             if (this.isEnabled) {
                 window.CrazyGames.SDK.game?.addSettingsChangeListener?.(this._boundSettingsHandler);
-                await this.checkAdblock();
+                this.checkAdblock();
             }
         } catch {
             this.isEnabled = false;
@@ -140,7 +150,6 @@ class CrazyGamesManager {
                 if (sdkValue !== null && sdkValue !== undefined) {
                     return sdkValue;
                 }
-                // One-time migration from window.localStorage to SDK.data
                 const localValue = window.localStorage.getItem(key);
                 if (localValue !== null) {
                     window.CrazyGames.SDK.data.setItem(key, localValue);
@@ -198,7 +207,9 @@ class CrazyGamesManager {
             return false;
         }
         try {
-            this.adblockDetected = Boolean(await window.CrazyGames.SDK.ad.hasAdblock());
+            this.adblockDetected = Boolean(
+                await this._withTimeout(window.CrazyGames.SDK.ad.hasAdblock(), 1500)
+            );
         } catch {
             this.adblockDetected = false;
         }
