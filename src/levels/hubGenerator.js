@@ -18,7 +18,7 @@ export function createLevelWithHub(stageConfig) {
     const respawn = { x: hubWidth - 80, y: 580 };
     const hubSpawn = { x: 1120, y: 580 };
     const elevatorZone = { ...DEFAULT_ELEVATOR_ZONE };
-    const recordScreenPos = { x: 1075, y: 580 };
+    const recordScreenPos = { x: 1066, y: 580 };
 
     const levelUpgrades = stageConfig.upgrades || [];
     const globalUpgrades = stageConfig.globalUpgrades || [];
@@ -29,17 +29,17 @@ export function createLevelWithHub(stageConfig) {
     ];
 
     const count = allUpgradeSpecs.length;
-    const blockW = 112;
-    const blockH = 102;
-    const blockY = 376;
+    const blockW = count >= 5 ? 132 : 146;
+    const blockH = 144;
+    const blockY = 334;
 
     const zoneLeft = elevatorZone.x + elevatorZone.width * 0.5 + 36;
-    const zoneRight = recordScreenPos.x - 108 - 36;
+    const zoneRight = recordScreenPos.x - 124 - 30;
     const zoneCenterX = Math.round((zoneLeft + zoneRight) * 0.5);
     const maxSpan = zoneRight - zoneLeft - blockW;
-    const preferredSpacing = count <= 3 ? 188 : 172;
+    const preferredSpacing = count <= 3 ? 212 : 186;
     const spacing = count > 1
-        ? Math.min(preferredSpacing, Math.max(blockW + 24, Math.floor(maxSpan / (count - 1))))
+        ? Math.min(preferredSpacing, Math.max(blockW + 14, Math.floor(maxSpan / (count - 1))))
         : 0;
     const firstCenterX = zoneCenterX - ((count - 1) * spacing) * 0.5;
 
