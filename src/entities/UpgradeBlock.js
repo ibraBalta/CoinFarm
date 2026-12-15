@@ -165,20 +165,20 @@ export const UPGRADE_DEFINITIONS = {
         baseCost: 3,
         growth: 1.75,
         getMaxLevelForLevel: (levelId) => getLevelUpgradeConfig(levelId).maxLevel,
-        formatCurrent: (level, levelId = 1) => `+${formatGold(getGoldPerRunValue(level, levelId))}`,
+        formatCurrent: (level, levelId = 1) => `${formatGold(getGoldPerRunValue(level, levelId))}`,
         formatNext: (level, levelId = 1) => {
             const maxLv = getUpgradeMaxLevel('gold_per_run', levelId);
             if (level >= maxLv) return '';
-            return `+${formatGold(getGoldPerRunValue(level + 1, levelId))}`;
+            return `${formatGold(getGoldPerRunValue(level + 1, levelId))}`;
         },
         formatCenter: (level, levelId = 1) => {
             const maxLv = getUpgradeMaxLevel('gold_per_run', levelId);
             const cur = formatGold(getGoldPerRunValue(level, levelId));
-            if (level >= maxLv) return `+${cur}`;
+            if (level >= maxLv) return `${cur}`;
             const nxt = formatGold(getGoldPerRunValue(level + 1, levelId));
-            return `+${cur} / +${nxt}`;
+            return `${cur} / ${nxt}`;
         },
-        formatPurchase: (nextLevel, levelId = 1) => `+${formatGold(getGoldPerRunValue(nextLevel, levelId))} GOLD / RUN!`
+        formatPurchase: (nextLevel, levelId = 1) => `${formatGold(getGoldPerRunValue(nextLevel, levelId))} GOLD / RUN!`
     },
     clone_count: {
         title: 'CLONES',
@@ -209,21 +209,21 @@ export const UPGRADE_DEFINITIONS = {
         baseCost: 2,
         growth: 1.75,
         getMaxLevelForLevel: (levelId) => getLevelUpgradeConfig(levelId).maxLevel,
-        formatCurrent: (level, levelId = 1) => `${formatGold(getCloneMultiplierValue(level, levelId))}x`,
+        formatCurrent: (level, levelId = 1) => `x${formatGold(getCloneMultiplierValue(level, levelId))}`,
         formatNext: (level, levelId = 1) => {
             const maxLv = getUpgradeMaxLevel('clone_gold', levelId);
             if (level >= maxLv) return '';
-            return `${formatGold(getCloneMultiplierValue(level + 1, levelId))}x`;
+            return `x${formatGold(getCloneMultiplierValue(level + 1, levelId))}`;
         },
         formatCenter: (level, levelId = 1) => {
             const maxLv = getUpgradeMaxLevel('clone_gold', levelId);
             const cur = formatGold(getCloneMultiplierValue(level, levelId));
-            if (level >= maxLv) return `${cur}x`;
+            if (level >= maxLv) return `x${cur}`;
             const nxt = formatGold(getCloneMultiplierValue(level + 1, levelId));
-            return `${cur}x / ${nxt}x`;
+            return `x${cur} / x${nxt}`;
         },
         formatPurchase: (nextLevel, levelId = 1) => (
-            `${formatGold(getCloneMultiplierValue(nextLevel, levelId))}x CLONE MULT!`
+            `x${formatGold(getCloneMultiplierValue(nextLevel, levelId))} CLONE MULT!`
         )
     },
     clone_gold_global_50: {
@@ -233,9 +233,9 @@ export const UPGRADE_DEFINITIONS = {
         baseCost: 3000000,
         growth: 1,
         getMaxLevelForLevel: () => 1,
-        formatCurrent: (level) => (level >= 1 ? '+50%' : '×1.5'),
+        formatCurrent: () => '+50%',
         formatNext: (level) => (level >= 1 ? '' : 'ALL CLONES'),
-        formatCenter: (level) => (level >= 1 ? '+50%' : '×1.5'),
+        formatCenter: () => '+50%',
         formatPurchase: () => '+50% CLONE GOLD (GLOBAL)!'
     },
     dash_unlock: {
@@ -624,7 +624,6 @@ export class UpgradeBlock {
             : this.def.formatCenter(this.level, this.levelId);
 
         if (maxed) {
-            // Affichage centré uniquement sur la valeur finale quand maxé
             const screenCenterY = -hh + 38 + 31;
             this.currentValueText.setPosition(0, screenCenterY);
             this.currentValueText.setFontSize('22px');

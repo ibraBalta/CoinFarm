@@ -726,8 +726,6 @@ export class GameScene extends Phaser.Scene {
         this.levelRunTimeMs = 0;
 
         cgSDK.gameplayStop();
-        cgSDK.happytime();
-        soundFX.playWin();
 
         const goal = this.currentLevelData.goal;
         if (goal) {
@@ -744,6 +742,8 @@ export class GameScene extends Phaser.Scene {
             this.time.delayedCall(500, () => winBurst.destroy());
         }
 
+        let isNewRecord = false;
+
         if (campaign) {
             const completedLevelId = this.currentLevelId;
             this.progress.markLevelCompleted(completedLevelId);
@@ -751,7 +751,7 @@ export class GameScene extends Phaser.Scene {
             const pct = Math.min(100, Math.round((this.progress.completedLevels.length / MAX_AVAILABLE_LEVEL) * 100));
             cgSDK.reportGameCompletedPercentage(pct);
 
-            const isNewRecord = this.progress.tryUpdateRecord(completedLevelId, finalTimeMs, this.currentRunRecording);
+            isNewRecord = this.progress.tryUpdateRecord(completedLevelId, finalTimeMs, this.currentRunRecording);
             if (isNewRecord) {
                 this.syncClones(true);
                 this.recordScreen?.flashNewRecord();
@@ -763,6 +763,13 @@ export class GameScene extends Phaser.Scene {
             if (goal && isNewRecord) {
                 this.spawnCelebrationText(goal.x, goal.y - 46, '★ NEW RECORD! ★', '#34d399', 2200, 72);
             }
+        }
+
+        if (isNewRecord) {
+            cgSDK.happytime();
+            soundFX.playNewRecord();
+        } else {
+            soundFX.playWin();
         }
 
         this.currentRunRecording = [];
@@ -885,7 +892,7 @@ export class GameScene extends Phaser.Scene {
         }
 
         const left = this.keys.leftArrow.isDown || this.keys.a.isDown || this.keys.q.isDown || touch.left;
-        const right = this.keys.rightArrow.isDown || this.keys.d.isDown || this.keys.right;
+        const right = this.keys.rightArrow.isDown || this.keys.d.isDown || touch.right;
         const jumpDown = this.keys.upArrow.isDown || this.keys.w.isDown || this.keys.z.isDown || touch.jump;
         const dashJustPressed = Phaser.Input.Keyboard.JustDown(this.keys.space)
             || Phaser.Input.Keyboard.JustDown(this.keys.shift)

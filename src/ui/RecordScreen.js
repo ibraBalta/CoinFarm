@@ -77,7 +77,7 @@ export class RecordScreen {
             bg.strokePath();
         }
 
-        // Encart dédié aux gains (évite tout débordement sur les grands nombres espacés)
+        // Encart dédié aux gains
         const gainsBoxTop = screenY + 12;
         const gainsBoxH = 56;
         bg.fillStyle(0x0b1222, 0.96);
@@ -115,7 +115,7 @@ export class RecordScreen {
             resolution: TEXT_RESOLUTION
         }).setOrigin(0.5);
 
-        this.gainText = scene.add.text(0, gainsBoxTop + 14, 'CLONE GAIN: +0.1 Gold / run', {
+        this.gainText = scene.add.text(0, gainsBoxTop + 14, 'CLONE GAIN: 0.1 Gold / run', {
             fontFamily: UI_FONT,
             fontSize: '12px',
             fontWeight: '900',
@@ -123,7 +123,7 @@ export class RecordScreen {
             resolution: TEXT_RESOLUTION
         }).setOrigin(0.5);
 
-        this.playerGainText = scene.add.text(0, gainsBoxTop + 42, 'YOUR GAIN: +1 Gold / run', {
+        this.playerGainText = scene.add.text(0, gainsBoxTop + 42, 'YOUR GAIN: 1 Gold / run', {
             fontFamily: UI_FONT,
             fontSize: '12px',
             fontWeight: '900',
@@ -131,23 +131,12 @@ export class RecordScreen {
             resolution: TEXT_RESOLUTION
         }).setOrigin(0.5);
 
-        this.flashBanner = scene.add.text(0, screenY - screenH * 0.5 - 16, '★ NEW RECORD! ★', {
-            fontFamily: UI_FONT,
-            fontSize: '12px',
-            fontWeight: '900',
-            color: '#34d399',
-            stroke: '#020617',
-            strokeThickness: 4,
-            resolution: TEXT_RESOLUTION
-        }).setOrigin(0.5).setAlpha(0);
-
         this.root.add([
             this.headerText,
             this.recordLabel,
             this.recordValue,
             this.gainText,
-            this.playerGainText,
-            this.flashBanner
+            this.playerGainText
         ]);
 
         this.screenY = screenY;
@@ -168,26 +157,14 @@ export class RecordScreen {
         this.recordValue.setColor(bestTimeMs !== null ? '#fef08a' : '#64748b');
         this._fitTextWidth(this.recordValue, maxInnerW);
 
-        this.gainText.setText(`CLONE GAIN: +${formatGold(cloneGoldPerRun)} Gold / run`);
+        this.gainText.setText(`CLONE GAIN: ${formatGold(cloneGoldPerRun)} Gold / run`);
         this._fitTextWidth(this.gainText, maxInnerW);
 
-        this.playerGainText.setText(`YOUR GAIN: +${formatGold(playerGoldPerRun)} Gold / run`);
+        this.playerGainText.setText(`YOUR GAIN: ${formatGold(playerGoldPerRun)} Gold / run`);
         this._fitTextWidth(this.playerGainText, maxInnerW);
     }
 
     flashNewRecord() {
-        this.scene.tweens.killTweensOf(this.flashBanner);
-        this.flashBanner.setAlpha(1);
-        this.flashBanner.setScale(1.1);
-        this.scene.tweens.add({
-            targets: this.flashBanner,
-            alpha: 0,
-            scaleX: 1,
-            scaleY: 1,
-            duration: 2200,
-            ease: 'Cubic.easeOut'
-        });
-
         this.scene.tweens.killTweensOf(this.recordValue);
         this.recordValue.setScale(1.18);
         this.scene.tweens.add({

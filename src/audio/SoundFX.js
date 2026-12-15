@@ -4,6 +4,7 @@ class SoundFXManager {
     constructor() {
         this.ctx = null;
         this.masterGain = null;
+        this.roomBus = null;
         this.compressor = null;
         this.noiseBuffer = null;
         this.stepToggle = false;
@@ -35,6 +36,27 @@ class SoundFXManager {
 
                 this.masterGain = this.ctx.createGain();
                 this.masterGain.gain.setValueAtTime(1, this.ctx.currentTime);
+
+                // Bus d'ambiance feutrée dédié uniquement à playWin / playNewRecord
+                this.roomBus = this.ctx.createGain();
+                this.roomBus.gain.setValueAtTime(0.24, this.ctx.currentTime);
+
+                const roomDelay = this.ctx.createDelay(0.5);
+                roomDelay.delayTime.setValueAtTime(0.082, this.ctx.currentTime);
+
+                const roomFilter = this.ctx.createBiquadFilter();
+                roomFilter.type = 'lowpass';
+                roomFilter.frequency.setValueAtTime(1150, this.ctx.currentTime);
+                roomFilter.Q.setValueAtTime(0.6, this.ctx.currentTime);
+
+                const roomFeedback = this.ctx.createGain();
+                roomFeedback.gain.setValueAtTime(0.26, this.ctx.currentTime);
+
+                this.roomBus.connect(roomDelay);
+                roomDelay.connect(roomFilter);
+                roomFilter.connect(roomFeedback);
+                roomFeedback.connect(roomDelay);
+                roomFilter.connect(this.compressor);
 
                 this.compressor.connect(this.masterGain);
                 this.masterGain.connect(this.ctx.destination);
@@ -75,15 +97,43 @@ class SoundFXManager {
         return value * (1 + (Math.random() * 2 - 1) * amount);
     }
 
+    _routeNode(sourceNode, { pan = 0, roomSend = 0 } = {}) {
+        const ctx = this.ctx;
+        let target = sourceNode;
+
+        if (pan !== 0 && typeof ctx.createStereoPanner === 'function') {
+            const panner = ctx.createStereoPanner();
+            panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), ctx.currentTime);
+            target.connect(panner);
+            target = panner;
+        }
+
+        target.connect(this.outputNode);
+
+        if (this.roomBus && roomSend > 0) {
+            const send = ctx.createGain();
+            send.gain.setValueAtTime(roomSend, ctx.currentTime);
+            target.connect(send);
+            send.connect(this.roomBus);
+        }
+    }
+
     _playTone({
                   type = 'sine',
                   freq = 440,
+                  startFreq = null,
                   endFreq = null,
+                  pitchBendTime = 0.03,
                   duration = 0.15,
                   vol = 0.1,
                   delay = 0,
                   attack = 0.006,
-                  filterFreq = null
+                  filterType = 'lowpass',
+                  filterFreq = null,
+                  filterEndFreq = null,
+                  q = 1,
+                  pan = 0,
+                  roomSend = 0
               }) {
         const ctx = this.ctx;
         const now = ctx.currentTime + delay;
@@ -91,7 +141,12 @@ class SoundFXManager {
         const gain = ctx.createGain();
 
         osc.type = type;
-        osc.frequency.setValueAtTime(Math.max(20, freq), now);
+        const initialF = Math.max(20, startFreq ?? freq);
+        osc.frequency.setValueAtTime(initialF, now);
+
+        if (startFreq !== null && startFreq !== freq) {
+            osc.frequency.exponentialRampToValueAtTime(Math.max(20, freq), now + Math.min(pitchBendTime, duration * 0.5));
+        }
         if (endFreq !== null) {
             osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
         }
@@ -103,15 +158,19 @@ class SoundFXManager {
 
         if (filterFreq) {
             const filter = ctx.createBiquadFilter();
-            filter.type = 'lowpass';
-            filter.frequency.setValueAtTime(filterFreq, now);
+            filter.type = filterType;
+            filter.Q.setValueAtTime(q, now);
+            filter.frequency.setValueAtTime(Math.max(30, filterFreq), now);
+            if (filterEndFreq !== null) {
+                filter.frequency.exponentialRampToValueAtTime(Math.max(30, filterEndFreq), now + duration);
+            }
             osc.connect(filter);
             filter.connect(gain);
         } else {
             osc.connect(gain);
         }
 
-        gain.connect(this.outputNode);
+        this._routeNode(gain, { pan, roomSend });
         osc.start(now);
         osc.stop(now + duration + 0.02);
     }
@@ -124,7 +183,9 @@ class SoundFXManager {
                    freq = 1000,
                    endFreq = null,
                    q = 1.5,
-                   attack = 0.005
+                   attack = 0.005,
+                   pan = 0,
+                   roomSend = 0
                }) {
         if (!this.noiseBuffer) return;
         const ctx = this.ctx;
@@ -149,7 +210,7 @@ class SoundFXManager {
 
         src.connect(filter);
         filter.connect(gain);
-        gain.connect(this.outputNode);
+        this._routeNode(gain, { pan, roomSend });
 
         // Démarre à un offset aléatoire pour éviter toute répétition mécanique
         const offset = Math.random() * 0.5;
@@ -168,6 +229,146 @@ class SoundFXManager {
                 delay,
                 attack: 0.002
             });
+        });
+    }
+
+    // --- Helpers dédiés à playWin & playNewRecord ---
+
+    _playGoldCoin(baseFreq = 1320, vol = 0.055, delay = 0, pan = 0) {
+        const f = this._vary(baseFreq, 0.04);
+
+        this._playNoise({
+            duration: 0.014,
+            vol: vol * 0.65,
+            delay,
+            filterType: 'bandpass',
+            freq: f * 1.4,
+            q: 3.5,
+            attack: 0.001,
+            pan,
+            roomSend: 0.25
+        });
+
+        const modes = [
+            { ratio: 1.0, amp: 1.0, dur: 0.20 },
+            { ratio: 1.58, amp: 0.48, dur: 0.13 },
+            { ratio: 2.14, amp: 0.20, dur: 0.075 }
+        ];
+
+        modes.forEach((m) => {
+            this._playTone({
+                type: 'sine',
+                freq: f * m.ratio,
+                duration: m.dur,
+                vol: vol * m.amp,
+                delay,
+                attack: 0.002,
+                pan,
+                roomSend: 0.35
+            });
+        });
+    }
+
+    _playPokerChipClack(vol = 0.1, delay = 0, pan = 0, pitch = 1) {
+        this._playTone({
+            type: 'triangle',
+            freq: this._vary(760 * pitch, 0.04),
+            duration: 0.028,
+            vol: vol * 0.9,
+            delay,
+            attack: 0.0015,
+            filterFreq: 1650,
+            pan,
+            roomSend: 0.18
+        });
+
+        this._playTone({
+            type: 'sine',
+            freq: this._vary(1290 * pitch, 0.05),
+            duration: 0.022,
+            vol: vol * 0.55,
+            delay,
+            attack: 0.001,
+            pan,
+            roomSend: 0.2
+        });
+
+        this._playNoise({
+            duration: 0.018,
+            vol: vol * 0.75,
+            delay,
+            filterType: 'bandpass',
+            freq: this._vary(1750 * pitch, 0.06),
+            q: 3.2,
+            attack: 0.001,
+            pan,
+            roomSend: 0.15
+        });
+    }
+
+    _playVibraphoneNote(freq, duration = 0.38, vol = 0.08, delay = 0, pan = 0) {
+        this._playTone({
+            type: 'sine',
+            freq: freq - 1.4,
+            duration,
+            vol,
+            delay,
+            attack: 0.006,
+            pan,
+            roomSend: 0.45
+        });
+        this._playTone({
+            type: 'sine',
+            freq: freq + 1.4,
+            duration,
+            vol: vol * 0.85,
+            delay,
+            attack: 0.006,
+            pan,
+            roomSend: 0.45
+        });
+        this._playTone({
+            type: 'sine',
+            freq: freq * 2,
+            duration: Math.min(0.11, duration * 0.35),
+            vol: vol * 0.28,
+            delay,
+            attack: 0.002,
+            pan,
+            roomSend: 0.35
+        });
+    }
+
+    _playWarmBrass(freq, duration = 0.36, vol = 0.075, delay = 0, pan = 0) {
+        this._playTone({
+            type: 'sawtooth',
+            startFreq: freq * 0.975,
+            freq,
+            pitchBendTime: 0.032,
+            duration,
+            vol,
+            delay,
+            attack: 0.022,
+            filterType: 'lowpass',
+            filterFreq: Math.min(1850, freq * 2.6),
+            filterEndFreq: Math.min(1150, freq * 1.7),
+            q: 1.1,
+            pan,
+            roomSend: 0.38
+        });
+
+        this._playTone({
+            type: 'triangle',
+            startFreq: freq * 0.98,
+            freq,
+            pitchBendTime: 0.028,
+            duration,
+            vol: vol * 0.8,
+            delay,
+            attack: 0.016,
+            filterFreq: 1600,
+            pan,
+            roomSend: 0.3
         });
     }
 
@@ -488,38 +689,78 @@ class SoundFXManager {
         const ctx = this.ensureContext();
         if (!ctx) return;
 
-        // Fanfare élégante façon gain de table (accord de Do majeur 9 : Do5 - Mi5 - Sol5 - Si5 - Do6)
-        const notes = [523.25, 659.25, 783.99, 987.77, 1046.5];
+        // Fin de niveau standard : cadence lounge élégante Do4 - Mi4 - Sol4 - Do5 + 3 pièces
+        const notes = [261.63, 329.63, 392.00, 523.25];
         notes.forEach((freq, i) => {
-            const delay = i * 0.085;
+            const delay = i * 0.065;
             const isLast = i === notes.length - 1;
-            const dur = isLast ? 0.55 : 0.34;
+            const pan = -0.22 + i * 0.15;
 
-            this._playTone({
-                type: 'triangle',
-                freq,
-                duration: dur,
-                vol: isLast ? 0.13 : 0.1,
-                delay,
-                filterFreq: 2800,
-                attack: 0.005
-            });
-
-            // Doublure douce à l'octave inférieure sur la note finale
+            this._playVibraphoneNote(freq, isLast ? 0.45 : 0.24, isLast ? 0.085 : 0.065, delay, pan);
             if (isLast) {
-                this._playTone({
-                    type: 'sine',
-                    freq: freq * 0.5,
-                    duration: 0.6,
-                    vol: 0.09,
-                    delay,
-                    attack: 0.01
-                });
+                this._playWarmBrass(freq * 0.5, 0.42, 0.065, delay, 0);
             }
-
-            // Petite pluie de pièces subtile sur la fin
-            this._playCoinShimmer(freq * 2, 0.025, 0.22, delay + 0.01);
         });
+
+        this._playGoldCoin(1280, 0.045, 0.20, -0.2);
+        this._playGoldCoin(1420, 0.050, 0.27, 0.18);
+        this._playGoldCoin(1560, 0.055, 0.35, 0.0);
+    }
+
+    playNewRecord() {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+
+        // 1. Verrouillage mécanique des 3 rouleaux (jetons + vibraphone médium Sol4 - Si4 - Ré5)
+        const reels = [392.00, 493.88, 587.33];
+        reels.forEach((freq, i) => {
+            const delay = i * 0.07;
+            const pan = (i - 1) * 0.4;
+            this._playPokerChipClack(0.085, delay, pan, 0.95 + i * 0.08);
+            this._playVibraphoneNote(freq, 0.32, 0.08, delay + 0.01, pan);
+        });
+
+        // 2. Fanfare cuivrée Vegas chaleureuse (plage médium Sol4 -> Sol5)
+        const fanfare = [
+            { freq: 392.00, delay: 0.21, dur: 0.22, pan: -0.32 },
+            { freq: 493.88, delay: 0.28, dur: 0.22, pan: -0.14 },
+            { freq: 587.33, delay: 0.35, dur: 0.24, pan: 0.14 },
+            { freq: 659.25, delay: 0.43, dur: 0.26, pan: 0.32 },
+            { freq: 783.99, delay: 0.52, dur: 0.85, pan: 0.0, final: true }
+        ];
+
+        fanfare.forEach((n) => {
+            this._playWarmBrass(n.freq, n.dur, n.final ? 0.095 : 0.07, n.delay, n.pan);
+            this._playVibraphoneNote(n.freq, n.dur * 1.15, n.final ? 0.095 : 0.068, n.delay, n.pan);
+        });
+
+        // 3. Accord final Jackpot Sol Majeur 9 + contrebasse chaude
+        this._playTone({
+            type: 'sine',
+            freq: 98.00,
+            duration: 0.95,
+            vol: 0.13,
+            delay: 0.52,
+            attack: 0.02,
+            roomSend: 0.25
+        });
+
+        const jackpotChord = [196.00, 293.66, 369.99, 440.00, 493.88];
+        jackpotChord.forEach((freq, idx) => {
+            const pan = -0.45 + (idx / (jackpotChord.length - 1)) * 0.9;
+            this._playWarmBrass(freq, 0.88, 0.052, 0.52, pan);
+        });
+
+        // 4. Cascade naturelle de 14 pièces d'or dans le bac (registre chaud 1150 - 1650 Hz)
+        const coinCount = 14;
+        for (let i = 0; i < coinCount; i++) {
+            const progress = i / (coinCount - 1);
+            const delay = 0.26 + Math.pow(progress, 1.18) * 0.92;
+            const pan = Math.sin(i * 2.2) * 0.68;
+            const pitch = 1160 + (i % 5) * 95 + Math.random() * 65;
+            const vol = i > coinCount - 4 ? 0.06 : 0.048;
+            this._playGoldCoin(pitch, vol, delay, pan);
+        }
     }
 }
 
