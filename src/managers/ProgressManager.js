@@ -192,6 +192,41 @@ export class ProgressManager {
         this.save(false, 1, true);
     }
 
+    maxAllLevelsUpgrades(extraUpgradeIdsByLevel = {}) {
+        const allGlobalAndSkillIds = Object.keys(UPGRADE_DEFINITIONS).filter(
+            (key) => UPGRADE_DEFINITIONS[key].scope === 'global' || UPGRADE_DEFINITIONS[key].scope === 'skill'
+        );
+
+        for (let id = 1; id <= MAX_AVAILABLE_LEVEL; id++) {
+            const lvlState = this.ensureLevelState(id);
+            const extraIds = extraUpgradeIdsByLevel[id] || [];
+            const targetIds = new Set(['gold_per_run', 'clone_count', 'clone_gold', ...allGlobalAndSkillIds, ...extraIds]);
+
+            targetIds.forEach((upgradeId) => {
+                const def = UPGRADE_DEFINITIONS[upgradeId];
+                if (!def) return;
+
+                const maxLv = getUpgradeMaxLevel(upgradeId, id);
+                const targetLv = Number.isFinite(maxLv) ? maxLv : 10;
+
+                if (def.scope === 'global' || def.scope === 'skill') {
+                    this.globalUpgrades[upgradeId] = targetLv;
+                } else {
+                    lvlState.upgrades[upgradeId] = targetLv;
+                }
+            });
+        }
+
+        this.unlockedLevel = MAX_AVAILABLE_LEVEL;
+        for (let id = 1; id < MAX_AVAILABLE_LEVEL; id++) {
+            if (!this.completedLevels.includes(id)) {
+                this.completedLevels.push(id);
+            }
+        }
+
+        this.save(false, 1, true);
+    }
+
     snapshotLevelCloneTimers(levelId, activeClones) {
         const bestTimeMs = this.getBestTimeMs(levelId);
         const count = this.getCloneCount(levelId);

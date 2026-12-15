@@ -277,6 +277,27 @@ export class GameScene extends Phaser.Scene {
         }
     }
 
+    maxAllLevels() {
+        const extraUpgradeIdsByLevel = {};
+        Object.keys(this.levelsById).forEach((key) => {
+            const id = Number(key);
+            const platforms = this.levelsById[id]?.platforms || [];
+            extraUpgradeIdsByLevel[id] = platforms
+                .filter((p) => p.type === 'upgrade_block' && p.id)
+                .map((p) => p.id);
+        });
+
+        this.progress.maxAllLevelsUpgrades(extraUpgradeIdsByLevel);
+        this.player?.unlockAbility('dash', this.progress.hasDash);
+        this.player?.unlockAbility('wallJump', this.progress.hasWallJump);
+        this.syncClones(false);
+        this.refreshAllUI();
+
+        if (this.player) {
+            this.spawnCelebrationText(this.player.x, this.player.y - 54, '👑 ALL LEVELS MAXED!', '#c7d2fe');
+        }
+    }
+
     isCampaignMap(level = this.currentLevelData) {
         return Boolean(level && level.hub && (!this.levelEditor || !this.levelEditor.isEditorActive));
     }

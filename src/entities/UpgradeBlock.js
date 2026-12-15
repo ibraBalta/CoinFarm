@@ -205,14 +205,14 @@ export const UPGRADE_DEFINITIONS = {
         )
     },
     clone_gold_global_50: {
-        title: 'CLONE BONUS',
+        title: 'CLONE BONUS (GLOBAL)',
         scope: 'global',
         maxLevel: 1,
         baseCost: 3000000,
         growth: 1,
         getMaxLevelForLevel: () => 1,
         formatCenter: (level) => (level >= 1 ? '+50%' : '×1.5'),
-        formatPurchase: () => '+50% CLONE GOLD!'
+        formatPurchase: () => '+50% CLONE GOLD (GLOBAL)!'
     },
     dash_unlock: {
         title: 'DASH SKILL',
@@ -499,7 +499,8 @@ export class UpgradeBlock {
         this.titleText.setColor(BLOCK_THEME.textHex);
 
         if (maxLv === 1) {
-            this.levelText.setText(maxed ? 'MAXED' : 'SKILL');
+            const singleLabel = this.def.scope === 'global' ? 'GLOBAL' : 'SKILL';
+            this.levelText.setText(maxed ? 'MAXED' : singleLabel);
         } else if (Number.isFinite(maxLv)) {
             this.levelText.setText(`LV. ${this.level}/${maxLv}`);
         } else {
