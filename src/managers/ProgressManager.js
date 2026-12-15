@@ -15,7 +15,7 @@ const MUTE_STORAGE_KEY = 'jumpfarm_muted_v1';
 const PASSIVE_SAVE_INTERVAL_MS = 2000;
 
 // Augmenter cette valeur au fur et à mesure de l'ajout des étages (ex: 100)
-export const MAX_AVAILABLE_LEVEL = 3;
+export const MAX_AVAILABLE_LEVEL = 4;
 
 export function computeNextClonePhase(existingPhases, durationMs) {
     if (!durationMs || durationMs <= 0 || existingPhases.length === 0) {
@@ -236,7 +236,6 @@ export class ProgressManager {
                 this.cloneTimersByLevel[levelId] = trimmed;
                 return trimmed;
             }
-            // Conserve les clones existants et ajoute les nouveaux dans les créneaux libres
             const extended = existing.slice();
             const phases = extended.map((t) => (
                 t < 0 ? (bestTimeMs - ((-t) % bestTimeMs)) % bestTimeMs : t % bestTimeMs

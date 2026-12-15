@@ -4,6 +4,7 @@ import { CloneRunner } from '../entities/CloneRunner.js';
 import { LEVEL_1 } from '../levels/level1.js';
 import { LEVEL_2 } from '../levels/level2.js';
 import { LEVEL_3 } from '../levels/level3.js';
+import { LEVEL_4 } from '../levels/level4.js';
 import { cgSDK } from '../sdk/crazygames.js';
 import { soundFX } from '../audio/SoundFX.js';
 import { ProgressManager, MAX_AVAILABLE_LEVEL, computeNextClonePhase } from '../managers/ProgressManager.js';
@@ -20,7 +21,8 @@ export class GameScene extends Phaser.Scene {
         this.levelsById = {
             1: LEVEL_1,
             2: LEVEL_2,
-            3: LEVEL_3
+            3: LEVEL_3,
+            4: LEVEL_4
         };
         this.currentLevelData = LEVEL_1;
         this.activeColliders = [];
@@ -453,7 +455,6 @@ export class GameScene extends Phaser.Scene {
                 }
             }
         } else {
-            // Conserve les clones déjà en course et insère les nouveaux à la fin des créneaux libres
             const activePhases = [];
             for (let i = 0; i < count; i++) {
                 const c = this.clones[i];
@@ -858,7 +859,7 @@ export class GameScene extends Phaser.Scene {
         }
 
         const left = this.keys.leftArrow.isDown || this.keys.a.isDown || this.keys.q.isDown || touch.left;
-        const right = this.keys.rightArrow.isDown || this.keys.d.isDown || touch.right;
+        const right = this.keys.rightArrow.isDown || this.keys.d.isDown || this.keys.right;
         const jumpDown = this.keys.upArrow.isDown || this.keys.w.isDown || this.keys.z.isDown || touch.jump;
         const dashJustPressed = Phaser.Input.Keyboard.JustDown(this.keys.space)
             || Phaser.Input.Keyboard.JustDown(this.keys.shift)

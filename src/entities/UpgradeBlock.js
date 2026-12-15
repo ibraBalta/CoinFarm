@@ -60,6 +60,21 @@ export const LEVEL_UPGRADE_CONFIGS = {
         cloneMultMin: 0.1,
         cloneMultStep: 0.1
     },
+    4: {
+        maxLevel: 10,
+        maxLevelByUpgrade: {
+            clone_count: 40
+        },
+        minCost: 1500000,
+        maxCost: 15000000,
+        goldMin: 50000,
+        goldMax: 500000,
+        goldCurveExp: 1,
+        clonesBase: 0,
+        clonesStep: 1,
+        cloneMultMin: 0.1,
+        cloneMultStep: 0.1
+    },
     default: {
         maxLevel: Infinity,
         minCost: null,
@@ -193,7 +208,7 @@ export const UPGRADE_DEFINITIONS = {
         title: 'CLONE BONUS',
         scope: 'global',
         maxLevel: 1,
-        baseCost: 15,
+        baseCost: 3000000,
         growth: 1,
         getMaxLevelForLevel: () => 1,
         formatCenter: (level) => (level >= 1 ? '+50%' : '×1.5'),
