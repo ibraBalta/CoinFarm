@@ -38,6 +38,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         this.vx = 0;
         this.vy = 0;
         this.hasExternalMomentum = false;
+        this.wallJumpTimerMs = 0;
 
         this.facing = 1;
         this.turnAngle = 1;
@@ -163,6 +164,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         this.dashCooldownMs = this.config.dashCooldownMs;
         this.dashTrailAccumMs = 0;
         this.hasExternalMomentum = false;
+        this.wallJumpTimerMs = 0;
         this.vy = 0;
         this.vx = dir * this.config.dashSpeed;
 
@@ -202,6 +204,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         this.y += ny * 3;
 
         this.dashTimerMs = 0;
+        this.wallJumpTimerMs = 0;
         this.canAirDash = true;
         this.hasExternalMomentum = Math.abs(nx) > 0.05 || Math.abs(this.vx) > this.config.moveSpeed;
         this.isGrounded = false;
@@ -234,6 +237,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         this.vx = 0;
         this.vy = 0;
         this.hasExternalMomentum = false;
+        this.wallJumpTimerMs = 0;
         this.isGrounded = false;
         this.isSteepSliding = false;
         this.wasGrounded = false;
@@ -472,6 +476,8 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         let referenceSpeed = this.config.moveSpeed;
         let jumpStrength = this.config.jumpForce;
 
+        this.wallJumpTimerMs = Math.max(0, this.wallJumpTimerMs - dtMs);
+
         // Gestion de l'impulsion Dash
         if (this.dashTimerMs > 0) {
             this.dashTimerMs = Math.max(0, this.dashTimerMs - dtMs);
@@ -565,9 +571,9 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
                             // Contre-braquage progressif sous force extérieure ou sortie de glace
                             const brakeAccel = this.config.groundAcceleration * 1.8;
                             const nextVx = this.vx + moveDir * brakeAccel * dt;
-                            if (Math.sign(nextVx) !== Math.sign(this.vx) || Math.abs(nextVx) < 10) {
+                            if (Math.sign(nextVx) !== Math.sign(this.vx)) {
                                 this.hasExternalMomentum = false;
-                                this.vx = moveDir * referenceSpeed;
+                                this.vx = Phaser.Math.Clamp(nextVx, -referenceSpeed, referenceSpeed);
                             } else {
                                 this.vx = nextVx;
                             }
@@ -621,36 +627,52 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
                 const maxAirControl = this.onCeiling && this.ceilingSurfaceType === 'chocolate'
                     ? this.config.moveSpeed * 0.65
                     : this.config.moveSpeed;
-                const underExternalForce = this.hasExternalMomentum || Math.abs(this.vx) > maxAirControl;
+                const underExternalForce = this.hasExternalMomentum || this.wallJumpTimerMs > 0 || Math.abs(this.vx) > maxAirControl;
 
                 if (moveDir !== 0) {
                     const counterSteering = Math.sign(this.vx) !== 0 && Math.sign(this.vx) !== moveDir;
 
                     if (underExternalForce && counterSteering) {
-                        // Contre-braquage progressif en l'air (saut après glissade, trampoline, wall-jump)
-                        const brakeAccel = this.config.airAcceleration * 1.4;
+                        // Contre-braquage progressif en l'air (trampoline, wall-jump, saut après glissade)
+                        const brakeAccel = Math.max(900, this.config.airAcceleration * 1.15);
                         const nextVx = this.vx + moveDir * brakeAccel * dt;
-                        if (Math.sign(nextVx) !== Math.sign(this.vx) || Math.abs(nextVx) < 10) {
+                        if (Math.sign(nextVx) !== Math.sign(this.vx)) {
                             this.hasExternalMomentum = false;
-                            this.vx = moveDir * maxAirControl;
+                            this.wallJumpTimerMs = 0;
+                            this.vx = Phaser.Math.Clamp(nextVx, -maxAirControl, maxAirControl);
                         } else {
                             this.vx = nextVx;
                         }
                     } else if (Math.sign(this.vx) === moveDir && Math.abs(this.vx) > maxAirControl) {
+                        this.wallJumpTimerMs = 0;
                         this.vx *= Math.exp(-0.08 * dt);
                     } else {
                         this.hasExternalMomentum = false;
+                        this.wallJumpTimerMs = 0;
                         this.vx = moveDir * maxAirControl;
                     }
-                } else {
-                    const ceilingDrag = this.onCeiling
-                        ? (this.ceilingSurfaceType === 'chocolate' ? 36 : (this.ceilingSurfaceType === 'ice' ? 0.08 : 12))
-                        : 0.22;
+                } else if (this.onCeiling) {
+                    const ceilingDrag = this.ceilingSurfaceType === 'chocolate'
+                        ? 36
+                        : (this.ceilingSurfaceType === 'ice' ? 0.08 : 12);
                     this.vx *= Math.exp(-ceilingDrag * dt);
                     if (Math.abs(this.vx) < 2) {
                         this.vx = 0;
                         this.hasExternalMomentum = false;
                     }
+                } else if (this.hasExternalMomentum) {
+                    // Conserve la propulsion horizontale externe (trampoline, élan haute vitesse glace)
+                    this.vx *= Math.exp(-0.22 * dt);
+                    if (Math.abs(this.vx) < 2) {
+                        this.vx = 0;
+                        this.hasExternalMomentum = false;
+                    }
+                } else if (this.wallJumpTimerMs > 0) {
+                    // Courte impulsion initiale pour se décoller du mur lors d'un wall-jump neutre
+                } else {
+                    // Saut classique et fin de wall-jump : arrêt horizontal immédiat dès qu'on relâche la direction
+                    this.vx = 0;
+                    this.hasExternalMomentum = false;
                 }
             }
 
@@ -682,6 +704,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
             if (this.vx < 0) {
                 this.vx = 0;
                 this.hasExternalMomentum = false;
+                this.wallJumpTimerMs = 0;
             }
             if (this.isDashing && this.dashDir < 0) this.dashTimerMs = 0;
         } else if (this.x > maxX) {
@@ -689,6 +712,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
             if (this.vx > 0) {
                 this.vx = 0;
                 this.hasExternalMomentum = false;
+                this.wallJumpTimerMs = 0;
             }
             if (this.isDashing && this.dashDir > 0) this.dashTimerMs = 0;
         }
@@ -707,6 +731,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         // Annule l'élan extérieur si impact frontal contre un mur
         if (!this.isDashing && this.onWall && Math.sign(this.wallNormalX) === -Math.sign(this.vx)) {
             this.hasExternalMomentum = false;
+            this.wallJumpTimerMs = 0;
         }
 
         if (!this.isDashing && !this.isGrounded && this.onWall && this.vy > 0) {
@@ -743,6 +768,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
 
         // Atterrissage
         if (this.isGrounded && !this.wasGrounded) {
+            this.wallJumpTimerMs = 0;
             if (this.surfaceType === 'chocolate') {
                 this.vx *= 0.25;
                 this.hasExternalMomentum = false;
@@ -763,6 +789,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         if (this.jumpBufferTimer > 0) {
             if (this.coyoteTimer > 0) {
                 this.dashTimerMs = 0;
+                this.wallJumpTimerMs = 0;
                 this.executeJump(jumpStrength);
                 this.coyoteTimer = 0;
                 this.jumpBufferTimer = 0;
@@ -1027,7 +1054,8 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
 
         this.vx = wallNormalX * pushX;
         this.vy = jumpY;
-        this.hasExternalMomentum = true;
+        this.hasExternalMomentum = false;
+        this.wallJumpTimerMs = 115;
         this.facing = Math.sign(wallNormalX) || this.facing;
         this.isGrounded = false;
         this.isSteepSliding = false;

@@ -5,6 +5,7 @@ import { LEVEL_1 } from '../levels/level1.js';
 import { LEVEL_2 } from '../levels/level2.js';
 import { LEVEL_3 } from '../levels/level3.js';
 import { LEVEL_4 } from '../levels/level4.js';
+import { LEVEL_5 } from '../levels/level5.js';
 import { cgSDK } from '../sdk/crazygames.js';
 import { soundFX } from '../audio/SoundFX.js';
 import { ProgressManager, MAX_AVAILABLE_LEVEL, computeNextClonePhase } from '../managers/ProgressManager.js';
@@ -26,7 +27,8 @@ export class GameScene extends Phaser.Scene {
             1: LEVEL_1,
             2: LEVEL_2,
             3: LEVEL_3,
-            4: LEVEL_4
+            4: LEVEL_4,
+            5: LEVEL_5
         };
         this.currentLevelData = LEVEL_1;
         this.activeColliders = [];

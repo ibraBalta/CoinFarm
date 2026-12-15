@@ -43,11 +43,10 @@ export class LevelEditor {
                 floorTrim: 0xe6b88a,
                 floorBody: 0x9c6234
             },
-            spawn: { x: 220, y: 580 },
+            spawn: { x: 30, y: 580 },
             goal: { x: 1060, y: 480 },
             platforms: [
-                { x: 40, y: 580, width: 180, height: 36, type: 'block', angle: 0, z: 0 },
-                { x: 220, y: 580, width: 180, height: 36, type: 'block', angle: 0, z: 0 }
+                { x: 0, y: 580, width: 180, height: 30, type: 'block', angle: 0, z: 0 },
             ]
         };
     }
@@ -553,11 +552,11 @@ export class LevelEditor {
         const cy = this.snap(cam.scrollY + cam.height * 0.5 - 20);
 
         const presets = {
-            block: { x: cx, y: cy, width: 180, height: 36, type: 'block', angle: 0, z: 0 },
-            spikes: { x: cx, y: cy, width: 120, height: 28, type: 'spikes', angle: 0, z: 0 },
-            trampoline: { x: cx, y: cy, width: 96, height: 28, type: 'trampoline', bounceForce: -1050, angle: 0, z: 0 },
-            ice: { x: cx, y: cy, width: 180, height: 32, type: 'ice', angle: 0, z: 0 },
-            chocolate: { x: cx, y: cy, width: 180, height: 36, type: 'chocolate', angle: 0, z: 0 }
+            block: { x: cx, y: cy, width: 180, height: 30, type: 'block', angle: 0, z: 0 },
+            spikes: { x: cx, y: cy, width: 120, height: 30, type: 'spikes', angle: 0, z: 0 },
+            trampoline: { x: cx, y: cy, width: 180, height: 30, type: 'trampoline', bounceForce: -1050, angle: 0, z: 0 },
+            ice: { x: cx, y: cy, width: 180, height: 30, type: 'ice', angle: 0, z: 0 },
+            chocolate: { x: cx, y: cy, width: 180, height: 30, type: 'chocolate', angle: 0, z: 0 }
         };
 
         this.levelData.platforms.push(presets[type] || presets.block);

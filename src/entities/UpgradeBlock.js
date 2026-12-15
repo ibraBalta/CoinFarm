@@ -79,6 +79,21 @@ export const LEVEL_UPGRADE_CONFIGS = {
         cloneMultMin: 0.1,
         cloneMultStep: 0.1
     },
+    5: {
+        maxLevel: 10,
+        maxLevelByUpgrade: {
+            clone_count: 50
+        },
+        minCost: 20000000,
+        maxCost: 200000000,
+        goldMin: 500000,
+        goldMax: 5000000,
+        goldCurveExp: 1,
+        clonesBase: 0,
+        clonesStep: 1,
+        cloneMultMin: 0.1,
+        cloneMultStep: 0.1
+    },
     default: {
         maxLevel: Infinity,
         minCost: null,

@@ -15,7 +15,7 @@ const MUTE_STORAGE_KEY = 'jumpfarm_muted_v1';
 const PASSIVE_SAVE_INTERVAL_MS = 2000;
 
 // Augmenter cette valeur au fur et à mesure de l'ajout des étages (ex: 100)
-export const MAX_AVAILABLE_LEVEL = 4;
+export const MAX_AVAILABLE_LEVEL = 5;
 
 export function computeNextClonePhase(existingPhases, durationMs) {
     if (!durationMs || durationMs <= 0 || existingPhases.length === 0) {
