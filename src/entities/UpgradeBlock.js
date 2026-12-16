@@ -241,18 +241,6 @@ export const UPGRADE_DEFINITIONS = {
             `x${formatGold(getCloneMultiplierValue(nextLevel, levelId))} CLONE MULT!`
         )
     },
-    clone_gold_global_50: {
-        title: 'CLONE BONUS (GLOBAL)',
-        scope: 'global',
-        maxLevel: 1,
-        baseCost: 3000000,
-        growth: 1,
-        getMaxLevelForLevel: () => 1,
-        formatCurrent: () => '+50%',
-        formatNext: (level) => (level >= 1 ? '' : 'ALL CLONES'),
-        formatCenter: () => '+50%',
-        formatPurchase: () => '+50% CLONE GOLD (GLOBAL)!'
-    },
     dash_unlock: {
         title: 'DASH SKILL',
         scope: 'skill',

@@ -82,8 +82,7 @@ export class ProgressManager {
 
         this.globalUpgrades = {
             dash_unlock: 0,
-            walljump_unlock: 0,
-            clone_gold_global_50: 0
+            walljump_unlock: 0
         };
     }
 
@@ -101,10 +100,6 @@ export class ProgressManager {
 
     get hasWallJump() {
         return (this.globalUpgrades.walljump_unlock || 0) >= 1;
-    }
-
-    get globalCloneGoldMultiplier() {
-        return (this.globalUpgrades.clone_gold_global_50 || 0) >= 1 ? 1.5 : 1;
     }
 
     get goldUpgradeLevel() { return this.getUpgradeLevel('gold_per_run', 1); }
@@ -133,7 +128,7 @@ export class ProgressManager {
         const lv = this.getUpgradeLevel('clone_gold', id);
         const runGold = this.getGoldPerRun(id);
         const mult = getCloneMultiplierValue(lv, id);
-        return Math.round(runGold * mult * this.globalCloneGoldMultiplier * 100) / 100;
+        return Math.round(runGold * mult * 100) / 100;
     }
 
     getBestTimeMs(levelId = 1) {
@@ -382,7 +377,7 @@ export class ProgressManager {
                 }
 
                 if (parsed.globalUpgrades && typeof parsed.globalUpgrades === 'object') {
-                    Object.keys(parsed.globalUpgrades).forEach((key) => {
+                    Object.keys(this.globalUpgrades).forEach((key) => {
                         const val = Number(parsed.globalUpgrades[key]);
                         if (Number.isFinite(val) && val >= 0) {
                             this.globalUpgrades[key] = Math.floor(val);
