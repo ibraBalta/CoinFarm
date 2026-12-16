@@ -24,10 +24,10 @@ const BLOCK_THEME = {
 export const LEVEL_UPGRADE_CONFIGS = {
     1: {
         maxLevel: 10,
-        minCost: 1,
-        maxCost: 1000,
+        minCost: 2,
+        maxCost: 60,
         goldMin: 2,
-        goldMax: 200,
+        goldMax: 20,
         goldCurveExp: 1,
         clonesBase: 0,
         clonesStep: 1,
@@ -39,10 +39,10 @@ export const LEVEL_UPGRADE_CONFIGS = {
         maxLevelByUpgrade: {
             clone_count: 20
         },
-        minCost: 1000,
-        maxCost: 5500,
-        goldMin: 200,
-        goldMax: 5000,
+        minCost: 60,
+        maxCost: 1800,
+        goldMin: 20,
+        goldMax: 360,
         goldCurveExp: 1,
         clonesBase: 0,
         clonesStep: 1,
@@ -54,10 +54,10 @@ export const LEVEL_UPGRADE_CONFIGS = {
         maxLevelByUpgrade: {
             clone_count: 20
         },
-        minCost: 5500,
-        maxCost: 450000,
-        goldMin: 5000,
-        goldMax: 50000,
+        minCost: 1800,
+        maxCost: 54000,
+        goldMin: 360,
+        goldMax: 7250,
         goldCurveExp: 1,
         clonesBase: 0,
         clonesStep: 1,
@@ -69,10 +69,10 @@ export const LEVEL_UPGRADE_CONFIGS = {
         maxLevelByUpgrade: {
             clone_count: 20
         },
-        minCost: 450000,
-        maxCost: 4300000,
-        goldMin: 50000,
-        goldMax: 500000,
+        minCost: 54000,
+        maxCost: 1620000,
+        goldMin: 7250,
+        goldMax: 430000,
         goldCurveExp: 1,
         clonesBase: 0,
         clonesStep: 1,
@@ -84,10 +84,10 @@ export const LEVEL_UPGRADE_CONFIGS = {
         maxLevelByUpgrade: {
             clone_count: 20
         },
-        minCost: 4300000,
-        maxCost: 19000000,
-        goldMin: 500000,
-        goldMax: 5000000,
+        minCost: 1620000,
+        maxCost: 48600000,
+        goldMin: 430000,
+        goldMax: 12500000,
         goldCurveExp: 1,
         clonesBase: 0,
         clonesStep: 1,

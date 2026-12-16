@@ -18,11 +18,11 @@ const PASSIVE_SAVE_INTERVAL_MS = 2000;
 export const MAX_AVAILABLE_LEVEL = 5;
 
 export const FIRST_CLEAR_BONUSES = {
-    1: 500,
-    2: 3000,
-    3: 200000,
-    4: 3000000,
-    5: 10000000
+    1: 100,
+    2: 1000,
+    3: 20000,
+    4: 540000,
+    5: 16200000
 };
 
 export function getFirstClearBonus(levelId) {
