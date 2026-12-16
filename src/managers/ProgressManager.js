@@ -17,6 +17,18 @@ const PASSIVE_SAVE_INTERVAL_MS = 2000;
 // Augmenter cette valeur au fur et à mesure de l'ajout des étages (ex: 100)
 export const MAX_AVAILABLE_LEVEL = 5;
 
+export const FIRST_CLEAR_BONUSES = {
+    1: 500,
+    2: 3000,
+    3: 200000,
+    4: 3000000,
+    5: 10000000
+};
+
+export function getFirstClearBonus(levelId) {
+    return FIRST_CLEAR_BONUSES[Number(levelId)] || 0;
+}
+
 export function computeNextClonePhase(existingPhases, durationMs) {
     if (!durationMs || durationMs <= 0 || existingPhases.length === 0) {
         return 0;
@@ -533,9 +545,15 @@ export class ProgressManager {
         return true;
     }
 
+    isLevelCompleted(levelId) {
+        const id = Number(levelId) || 1;
+        return this.completedLevels.includes(id);
+    }
+
     markLevelCompleted(levelId) {
         const id = Number(levelId) || 1;
-        if (!this.completedLevels.includes(id)) {
+        const isFirstClear = !this.completedLevels.includes(id);
+        if (isFirstClear) {
             this.completedLevels.push(id);
         }
         const nextLevel = id + 1;
@@ -543,6 +561,7 @@ export class ProgressManager {
             this.unlockedLevel = nextLevel;
         }
         this.save(false, 1, true);
+        return isFirstClear;
     }
 
     unlockAllLevels() {

@@ -8,9 +8,15 @@ import { LEVEL_4 } from '../levels/level4.js';
 import { LEVEL_5 } from '../levels/level5.js';
 import { cgSDK } from '../sdk/crazygames.js';
 import { soundFX } from '../audio/SoundFX.js';
-import { ProgressManager, MAX_AVAILABLE_LEVEL, computeNextClonePhase } from '../managers/ProgressManager.js';
+import {
+    ProgressManager,
+    MAX_AVAILABLE_LEVEL,
+    computeNextClonePhase,
+    getFirstClearBonus
+} from '../managers/ProgressManager.js';
 import { LevelBuilder } from '../world/LevelBuilder.js';
 import { GameHUD } from '../ui/GameHUD.js';
+import { formatGold } from '../ui/RecordScreen.js';
 import { LevelEditor } from '../devtools/LevelEditor.js'; // DEVTOOL
 import { DevToolsPanel } from '../devtools/DevToolsPanel.js'; // DEVTOOL
 
@@ -65,6 +71,7 @@ export class GameScene extends Phaser.Scene {
         this.inLevel = false;
         this.levelRunTimeMs = 0;
         this.currentRunRecording = [];
+        this.activeWorldFx = new Set();
         this.unsubscribeSettings = null;
         this.onVisibilityChange = null;
         this._activeCameraWidth = null;
@@ -155,6 +162,7 @@ export class GameScene extends Phaser.Scene {
 
         this.events.once('shutdown', () => {
             this.progress.flushPendingSave(true);
+            this.clearWorldFx();
             this.hud?.destroy();
             if (this.unsubscribeSettings) {
                 this.unsubscribeSettings();
@@ -169,6 +177,14 @@ export class GameScene extends Phaser.Scene {
             this.devToolsPanel?.destroy(); // DEVTOOL
             this.levelEditor?.destroy(); // DEVTOOL
         });
+    }
+
+    clearWorldFx() {
+        if (!this.activeWorldFx) return;
+        this.activeWorldFx.forEach((obj) => {
+            if (obj && obj.active) obj.destroy();
+        });
+        this.activeWorldFx.clear();
     }
 
     getAvailableLevels() {
@@ -202,6 +218,8 @@ export class GameScene extends Phaser.Scene {
         const targetLevel = this.levelsById[targetId];
         if (!targetLevel) return;
 
+        this.hud?.clearRewardFx();
+        this.clearWorldFx();
         this.tweens.killAll();
         this.isDead = false;
         this.levelCompleted = false;
@@ -692,24 +710,115 @@ export class GameScene extends Phaser.Scene {
         });
     }
 
-    spawnCelebrationText(x, y, text, color = '#fef08a', duration = 1050, floatDistance = 48) {
-        const label = this.add.text(x, y, text, {
+    spawnFinishShockwave(x, y, isFirstClear = false) {
+        const spawnRing = (color, startScale, endScale, alpha, duration, delay = 0) => {
+            if (!this.textures.exists('fx_ring')) return;
+            const ring = this.add.image(x, y, 'fx_ring')
+                .setTint(color)
+                .setScale(startScale)
+                .setAlpha(alpha)
+                .setDepth(24);
+            this.activeWorldFx.add(ring);
+
+            this.tweens.add({
+                targets: ring,
+                scaleX: endScale,
+                scaleY: endScale,
+                alpha: 0,
+                delay,
+                duration,
+                ease: 'Cubic.easeOut',
+                onComplete: () => {
+                    this.activeWorldFx.delete(ring);
+                    if (ring.active) ring.destroy();
+                }
+            });
+        };
+
+        if (isFirstClear) {
+            this.cameras.main.shake(210, 0.009);
+
+            const flash = this.add.image(x, y, 'particle_soft')
+                .setTint(0xfef08a)
+                .setScale(1.2)
+                .setAlpha(0.78)
+                .setDepth(23);
+            this.activeWorldFx.add(flash);
+            this.tweens.add({
+                targets: flash,
+                scaleX: 9.5,
+                scaleY: 9.5,
+                alpha: 0,
+                duration: 260,
+                ease: 'Quad.easeOut',
+                onComplete: () => {
+                    this.activeWorldFx.delete(flash);
+                    if (flash.active) flash.destroy();
+                }
+            });
+
+            spawnRing(0xfbbf24, 0.18, 1.9, 0.95, 520, 0);
+            spawnRing(0x34d399, 0.12, 1.45, 0.85, 460, 90);
+        } else {
+            spawnRing(0xfbbf24, 0.14, 0.58, 0.6, 300, 0);
+        }
+    }
+
+    spawnCelebrationText(x, y, text, color = '#fef08a', duration = 1050, floatDistance = 48, options = {}) {
+        const {
+            fontSize = '18px',
+            strokeThickness = 4,
+            delay = 0,
+            pop = false,
+            clampToCamera = false
+        } = options;
+
+        let targetX = x;
+        let targetY = y;
+        if (clampToCamera) {
+            const view = this.cameras.main.worldView;
+            if (view.width > 240) {
+                targetX = Phaser.Math.Clamp(x, view.x + 120, view.right - 120);
+            }
+            if (view.height > 160) {
+                targetY = Phaser.Math.Clamp(y, view.y + 84, view.bottom - 60);
+            }
+        }
+
+        const label = this.add.text(targetX, targetY, text, {
             fontFamily: 'system-ui, -apple-system, sans-serif',
-            fontSize: '18px',
+            fontSize,
             fontWeight: '900',
             color,
             stroke: '#0f172a',
-            strokeThickness: 4,
+            strokeThickness,
             resolution: TEXT_RESOLUTION
         }).setOrigin(0.5).setDepth(35);
 
+        if (pop) {
+            label.setScale(0.45);
+            this.tweens.add({
+                targets: label,
+                scaleX: 1,
+                scaleY: 1,
+                delay,
+                duration: 220,
+                ease: 'Back.easeOut'
+            });
+        }
+
+        this.activeWorldFx.add(label);
         this.tweens.add({
             targets: label,
-            y: y - floatDistance,
+            y: targetY - floatDistance,
             alpha: 0,
+            delay,
             duration,
             ease: 'Cubic.easeOut',
-            onComplete: () => label.destroy()
+            onComplete: () => {
+                this.activeWorldFx.delete(label);
+                if (label.active) label.destroy();
+            }
         });
     }
 
@@ -730,25 +839,18 @@ export class GameScene extends Phaser.Scene {
         cgSDK.gameplayStop();
 
         const goal = this.currentLevelData.goal;
-        if (goal) {
-            const winBurst = this.add.particles(goal.x, goal.y, 'particle_soft', {
-                speed: { min: 90, max: 240 },
-                scale: { start: 0.9, end: 0 },
-                alpha: { start: 1, end: 0 },
-                tint: [0xfbbf24, 0xfef08a, 0x34d399],
-                lifespan: 460,
-                quantity: 20,
-                emitting: false
-            }).setDepth(25);
-            winBurst.explode(20);
-            this.time.delayedCall(500, () => winBurst.destroy());
-        }
+        const fxX = goal ? goal.x : this.player.x;
+        const fxY = goal ? goal.y : this.player.y - 28;
 
         let isNewRecord = false;
+        let isFirstClear = false;
+        let earnedGold = 0;
+        let firstClearBonus = 0;
+        const startGold = this.progress.gold;
 
         if (campaign) {
             const completedLevelId = this.currentLevelId;
-            this.progress.markLevelCompleted(completedLevelId);
+            isFirstClear = this.progress.markLevelCompleted(completedLevelId);
 
             const pct = Math.min(100, Math.round((this.progress.completedLevels.length / MAX_AVAILABLE_LEVEL) * 100));
             cgSDK.reportGameCompletedPercentage(pct);
@@ -759,15 +861,72 @@ export class GameScene extends Phaser.Scene {
                 this.recordScreen?.flashNewRecord();
             }
 
-            const earnedGold = this.progress.getGoldPerRun(completedLevelId);
-            this.addGold(earnedGold, false, true);
+            earnedGold = this.progress.getGoldPerRun(completedLevelId);
+            firstClearBonus = isFirstClear ? getFirstClearBonus(completedLevelId) : 0;
+            this.addGold(earnedGold + firstClearBonus, false, true);
+        }
 
-            if (goal && isNewRecord) {
-                this.spawnCelebrationText(goal.x, goal.y - 46, '★ NEW RECORD! ★', '#34d399', 2200, 72);
+        if (goal) {
+            const burstCount = isFirstClear ? 32 : 20;
+            const winBurst = this.add.particles(goal.x, goal.y, 'particle_soft', {
+                speed: isFirstClear ? { min: 110, max: 380 } : { min: 90, max: 240 },
+                scale: isFirstClear ? { start: 1.05, end: 0 } : { start: 0.9, end: 0 },
+                alpha: { start: 1, end: 0 },
+                tint: [0xfbbf24, 0xfef08a, 0x34d399, 0xffffff],
+                lifespan: isFirstClear ? 620 : 460,
+                quantity: burstCount,
+                emitting: false
+            }).setDepth(25);
+            winBurst.explode(burstCount);
+            this.time.delayedCall(isFirstClear ? 680 : 500, () => winBurst.destroy());
+        }
+
+        this.spawnFinishShockwave(fxX, fxY, isFirstClear);
+
+        if (campaign) {
+            this.hud?.playLevelFinishCoins(fxX, fxY, { isFirstClear, startGold });
+
+            if (isFirstClear) {
+                this.spawnCelebrationText(fxX, fxY - 84, '★ FIRST CLEAR! ★', '#fef08a', 2400, 74, {
+                    fontSize: '24px',
+                    strokeThickness: 5,
+                    pop: true,
+                    clampToCamera: true
+                });
+                this.spawnCelebrationText(fxX, fxY - 54, `+${formatGold(firstClearBonus)} BONUS`, '#34d399', 2500, 68, {
+                    fontSize: '22px',
+                    strokeThickness: 5,
+                    delay: 60,
+                    pop: true,
+                    clampToCamera: true
+                });
+                const subText = isNewRecord
+                    ? `+${formatGold(earnedGold)} RUN • NEW RECORD!`
+                    : `+${formatGold(earnedGold)} RUN`;
+                this.spawnCelebrationText(fxX, fxY - 28, subText, '#e2e8f0', 2200, 56, {
+                    fontSize: '13px',
+                    strokeThickness: 3,
+                    delay: 120,
+                    clampToCamera: true
+                });
+            } else {
+                if (isNewRecord) {
+                    this.spawnCelebrationText(fxX, fxY - 54, '★ NEW RECORD! ★', '#34d399', 2200, 72, {
+                        fontSize: '19px',
+                        pop: true,
+                        clampToCamera: true
+                    });
+                }
+                if (earnedGold > 0) {
+                    this.spawnCelebrationText(fxX, fxY - 28, `+${formatGold(earnedGold)}`, '#fef08a', 1250, 48, {
+                        fontSize: '17px',
+                        clampToCamera: true
+                    });
+                }
             }
         }
 
-        if (isNewRecord) {
+        if (isNewRecord || isFirstClear) {
             cgSDK.happytime();
             soundFX.playNewRecord();
         } else {
@@ -777,7 +936,7 @@ export class GameScene extends Phaser.Scene {
         this.currentRunRecording = [];
         this.refreshAllUI();
 
-        this.time.delayedCall(950, () => {
+        this.time.delayedCall(isFirstClear ? 1450 : 950, () => {
             this.respawnPlayer(campaign);
             this.levelCompleted = false;
             cgSDK.gameplayStart();

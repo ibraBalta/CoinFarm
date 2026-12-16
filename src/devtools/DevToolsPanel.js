@@ -4,7 +4,69 @@ export class DevToolsPanel {
         this.levelEditor = levelEditor;
         this.isDropdownOpen = false;
         this.optionButtons = [];
+        this._inputErrorTimer = null;
         this.createPanel();
+    }
+
+    parseGoldAmount(raw) {
+        const cleaned = String(raw || '').trim().replace(/[\s,_]+/g, '').toLowerCase();
+        if (!cleaned) return NaN;
+
+        const match = cleaned.match(/^(\d+(?:\.\d+)?)([kmbt])?$/);
+        if (match) {
+            const base = Number(match[1]);
+            const suffix = match[2];
+            const mult = suffix === 'k' ? 1e3
+                : suffix === 'm' ? 1e6
+                    : suffix === 'b' ? 1e9
+                        : suffix === 't' ? 1e12
+                            : 1;
+            const value = base * mult;
+            return Number.isFinite(value) && value > 0 ? value : NaN;
+        }
+
+        const value = Number(cleaned);
+        return Number.isFinite(value) && value > 0 ? value : NaN;
+    }
+
+    flashGoldInputError() {
+        if (!this.goldInput) return;
+        this.goldInput.style.borderColor = '#ef4444';
+        if (this._inputErrorTimer) clearTimeout(this._inputErrorTimer);
+        this._inputErrorTimer = setTimeout(() => {
+            if (this.goldInput) {
+                this.goldInput.style.borderColor = 'rgba(16, 185, 129, 0.55)';
+            }
+            this._inputErrorTimer = null;
+        }, 500);
+    }
+
+    addCustomGold() {
+        const amount = this.parseGoldAmount(this.goldInput?.value);
+        if (!Number.isFinite(amount) || amount <= 0) {
+            this.flashGoldInputError();
+            return;
+        }
+
+        if (this.scene.addGold) {
+            this.scene.addGold(amount, true, true);
+        } else if (this.scene.progress) {
+            this.scene.progress.addGold(amount, true);
+            this.scene.refreshAllUI?.();
+        }
+        this.releaseFocus();
+    }
+
+    resetGoldToZero() {
+        this.scene.hud?.clearRewardFx?.();
+        if (this.scene.setGold) {
+            this.scene.setGold(0, true);
+        } else if (this.scene.progress) {
+            this.scene.progress.gold = 0;
+            this.scene.progress.save(false, 1, true);
+            this.scene.refreshAllUI?.();
+        }
+        this.releaseFocus();
     }
 
     createPanel() {
@@ -18,6 +80,8 @@ export class DevToolsPanel {
             alignItems: 'center',
             flexWrap: 'wrap',
             gap: '6px',
+            maxWidth: 'calc(100vw - 24px)',
+            boxSizing: 'border-box',
             padding: '6px 8px',
             backgroundColor: 'rgba(15, 23, 42, 0.92)',
             border: '1px solid rgba(251, 191, 36, 0.45)',
@@ -25,7 +89,9 @@ export class DevToolsPanel {
             boxShadow: '0 8px 22px rgba(0, 0, 0, 0.45)',
             fontFamily: 'system-ui, -apple-system, sans-serif',
             userSelect: 'none',
-            webkitUserSelect: 'none'
+            webkitUserSelect: 'none',
+            mozUserSelect: 'none',
+            msUserSelect: 'none'
         });
 
         ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mouseup', 'click', 'wheel'].forEach((evt) => {
@@ -155,9 +221,6 @@ export class DevToolsPanel {
         });
 
         this.resetBtn = makeBtn('🔄 Reset Game', '#7f1d1d', '#fecaca', '#ef4444');
-        this.goldBtn = makeBtn('💰 +100,000 Gold', '#064e3b', '#6ee7b7', '#10b981');
-        this.editorBtn = makeBtn('🛠️ Open Editor', '#1e293b', '#fbbf24', 'rgba(251, 191, 36, 0.5)');
-
         this.resetBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             if (this.scene.resetGameProgress) {
@@ -166,14 +229,68 @@ export class DevToolsPanel {
             this.releaseFocus();
         });
 
-        this.goldBtn.addEventListener('click', (e) => {
+        this.zeroGoldBtn = makeBtn('0️⃣ 0 Gold', '#78350f', '#fde68a', '#f59e0b');
+        this.zeroGoldBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            if (this.scene.addGold) {
-                this.scene.addGold(900000000000000000000, true);
-            }
-            this.releaseFocus();
+            this.resetGoldToZero();
         });
 
+        this.goldGroup = document.createElement('div');
+        Object.assign(this.goldGroup.style, {
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '4px'
+        });
+
+        this.goldInput = document.createElement('input');
+        this.goldInput.type = 'text';
+        this.goldInput.inputMode = 'decimal';
+        this.goldInput.placeholder = 'Amount';
+        this.goldInput.value = '99999999999999';
+        this.goldInput.autocomplete = 'off';
+        this.goldInput.spellcheck = false;
+        this.goldInput.setAttribute('aria-label', 'Gold amount');
+        Object.assign(this.goldInput.style, {
+            width: '86px',
+            padding: '5px 8px',
+            fontSize: '11px',
+            fontWeight: '700',
+            color: '#fef08a',
+            backgroundColor: 'rgba(2, 6, 23, 0.9)',
+            border: '1px solid rgba(16, 185, 129, 0.55)',
+            borderRadius: '7px',
+            outline: 'none',
+            boxSizing: 'border-box',
+            userSelect: 'text',
+            webkitUserSelect: 'text',
+            mozUserSelect: 'text',
+            msUserSelect: 'text'
+        });
+
+        this.goldInput.addEventListener('focus', () => {
+            this.scene.input?.keyboard?.resetKeys?.();
+        });
+
+        ['keydown', 'keyup', 'keypress'].forEach((evt) => {
+            this.goldInput.addEventListener(evt, (e) => {
+                e.stopPropagation();
+                if (evt === 'keydown' && e.key === 'Enter') {
+                    e.preventDefault();
+                    this.addCustomGold();
+                }
+            });
+        });
+
+        this.goldBtn = makeBtn('💰 + Gold', '#064e3b', '#6ee7b7', '#10b981');
+        this.goldBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.addCustomGold();
+        });
+
+        this.goldGroup.appendChild(this.goldInput);
+        this.goldGroup.appendChild(this.goldBtn);
+
+        this.editorBtn = makeBtn('🛠️ Open Editor', '#1e293b', '#fbbf24', 'rgba(251, 191, 36, 0.5)');
         this.editorBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             this.setDropdownOpen(false);
@@ -187,7 +304,8 @@ export class DevToolsPanel {
         this.container.appendChild(this.maxLevelBtn);
         this.container.appendChild(this.maxAllLevelsBtn);
         this.container.appendChild(this.resetBtn);
-        this.container.appendChild(this.goldBtn);
+        this.container.appendChild(this.zeroGoldBtn);
+        this.container.appendChild(this.goldGroup);
         this.container.appendChild(this.editorBtn);
         document.body.appendChild(this.container);
 
@@ -236,6 +354,10 @@ export class DevToolsPanel {
     }
 
     destroy() {
+        if (this._inputErrorTimer) {
+            clearTimeout(this._inputErrorTimer);
+            this._inputErrorTimer = null;
+        }
         if (this.onDocumentPointerDown) {
             document.removeEventListener('pointerdown', this.onDocumentPointerDown);
             this.onDocumentPointerDown = null;
