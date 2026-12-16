@@ -25,7 +25,7 @@ export const LEVEL_UPGRADE_CONFIGS = {
     1: {
         maxLevel: 10,
         minCost: 1,
-        maxCost: 3000,
+        maxCost: 2000,
         goldMin: 2,
         goldMax: 200,
         goldCurveExp: 1,
@@ -39,8 +39,8 @@ export const LEVEL_UPGRADE_CONFIGS = {
         maxLevelByUpgrade: {
             clone_count: 20
         },
-        minCost: 5000,
-        maxCost: 50000,
+        minCost: 2000,
+        maxCost: 30000,
         goldMin: 500,
         goldMax: 5000,
         goldCurveExp: 1,
@@ -54,8 +54,8 @@ export const LEVEL_UPGRADE_CONFIGS = {
         maxLevelByUpgrade: {
             clone_count: 30
         },
-        minCost: 100000,
-        maxCost: 1000000,
+        minCost: 50000,
+        maxCost: 500000,
         goldMin: 5000,
         goldMax: 50000,
         goldCurveExp: 1,
@@ -69,8 +69,8 @@ export const LEVEL_UPGRADE_CONFIGS = {
         maxLevelByUpgrade: {
             clone_count: 40
         },
-        minCost: 1500000,
-        maxCost: 15000000,
+        minCost: 500000,
+        maxCost: 2000000,
         goldMin: 50000,
         goldMax: 500000,
         goldCurveExp: 1,
@@ -84,8 +84,8 @@ export const LEVEL_UPGRADE_CONFIGS = {
         maxLevelByUpgrade: {
             clone_count: 50
         },
-        minCost: 20000000,
-        maxCost: 200000000,
+        minCost: 2500000,
+        maxCost: 25000000,
         goldMin: 500000,
         goldMax: 5000000,
         goldCurveExp: 1,
@@ -245,7 +245,7 @@ export const UPGRADE_DEFINITIONS = {
         title: 'DASH SKILL',
         scope: 'skill',
         maxLevel: 1,
-        baseCost: 10000,
+        baseCost: 0,
         growth: 1,
         getMaxLevelForLevel: () => 1,
         formatCurrent: (level) => (level >= 1 ? 'ACTIVE' : 'LOCKED'),
@@ -257,7 +257,7 @@ export const UPGRADE_DEFINITIONS = {
         title: 'WALL JUMP',
         scope: 'skill',
         maxLevel: 1,
-        baseCost: 200000,
+        baseCost: 0,
         growth: 1,
         getMaxLevelForLevel: () => 1,
         formatCurrent: (level) => (level >= 1 ? 'ACTIVE' : 'LOCKED'),
