@@ -17,11 +17,11 @@ const PASSIVE_SAVE_INTERVAL_MS = 2000;
 export const MAX_AVAILABLE_LEVEL = 15;
 
 export const FIRST_CLEAR_BONUSES = {
-    1: 20*3,
-    2: 640*2,
-    3: 10240*2,
-    4: 163840,
-    5: 352256,
+    1: 20*3, //ok
+    2: 640*2, // ok
+    3: 10240*2, // ok
+    4: 163840, // ok
+    5: 352256*3, // dur
     6: 757350,
     7: 1628303,
     8: 3500852,

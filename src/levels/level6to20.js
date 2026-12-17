@@ -28,12 +28,22 @@ function createEmptyStage(id, worldWidth = 1600, worldHeight = 720, theme = DEFA
             y: 580
         },
         goal: {
-            x: worldWidth - 160,
-            y: 520
+            x: 280,
+            y: 540
         },
         upgrades: STANDARD_UPGRADES.map((u) => ({ ...u })),
         globalUpgrades: [],
-        platforms: []
+        platforms: [
+            {
+                x: 0,
+                y: 580,
+                width: 310,
+                height: 30,
+                type: 'block',
+                angle: 0,
+                z: 0
+            }
+        ]
     });
 }
 
