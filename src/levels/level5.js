@@ -27,7 +27,9 @@ export const LEVEL_CUSTOM = {
         { id: 'clone_count' },
         { id: 'clone_gold' }
     ],
-    globalUpgrades: [],
+    globalUpgrades: [
+        { id: 'clone_gold_global' }
+    ],
     platforms: [
         {
             x: 1110,

@@ -22,6 +22,7 @@ import { LevelEditor } from '../devtools/LevelEditor.js'; // DEVTOOL
 import { DevToolsPanel } from '../devtools/DevToolsPanel.js'; // DEVTOOL
 
 const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 3));
+const REPLAY_SAMPLE_INTERVAL_MS = 40;
 
 // Décalage du suivi caméra (un Y légèrement négatif centre le joueur et montre davantage le sol)
 const CAMERA_FOLLOW_OFFSET_X = -50;
@@ -72,10 +73,12 @@ export class GameScene extends Phaser.Scene {
         this.jumpWasDown = false;
         this.inLevel = false;
         this.levelRunTimeMs = 0;
+        this._lastRecordedTimeMs = 0;
         this.currentRunRecording = [];
         this.activeWorldFx = new Set();
         this.unsubscribeSettings = null;
         this.onVisibilityChange = null;
+        this.onPageHide = null;
         this._activeCameraWidth = null;
         this._activeCameraHeight = null;
     }
@@ -156,6 +159,11 @@ export class GameScene extends Phaser.Scene {
         };
         document.addEventListener('visibilitychange', this.onVisibilityChange);
 
+        this.onPageHide = () => {
+            this.progress.flushPendingSave(true);
+        };
+        window.addEventListener('pagehide', this.onPageHide);
+
         this.levelEditor = new LevelEditor(this, {
             showLauncher: false,
             onQuit: () => this.devToolsPanel?.setVisible(true)
@@ -173,6 +181,10 @@ export class GameScene extends Phaser.Scene {
             if (this.onVisibilityChange) {
                 document.removeEventListener('visibilitychange', this.onVisibilityChange);
                 this.onVisibilityChange = null;
+            }
+            if (this.onPageHide) {
+                window.removeEventListener('pagehide', this.onPageHide);
+                this.onPageHide = null;
             }
             cgSDK.gameplayStop();
             cgSDK.clearGameContext();
@@ -228,6 +240,7 @@ export class GameScene extends Phaser.Scene {
         this.isRidingElevator = false;
         this.inLevel = false;
         this.levelRunTimeMs = 0;
+        this._lastRecordedTimeMs = 0;
         this.currentRunRecording = [];
         this.hud?.setElevatorVisible(false);
 
@@ -371,6 +384,7 @@ export class GameScene extends Phaser.Scene {
         this.isRidingElevator = true;
         this.inLevel = false;
         this.levelRunTimeMs = 0;
+        this._lastRecordedTimeMs = 0;
         this.currentRunRecording = [];
         this.hud.setElevatorVisible(false);
         this.hud.syncVisibility();
@@ -566,6 +580,27 @@ export class GameScene extends Phaser.Scene {
         this.refreshAllUI();
     }
 
+    resetAfterLevel5() {
+        this.hud?.clearRewardFx?.();
+        this.progress.resetProgressKeepLevelsAndSkills(5);
+        this.levelCompleted = false;
+        this.isDead = false;
+        this.isRidingElevator = false;
+        this.hud?.setElevatorVisible(false);
+        this.player.setVisible(true);
+        this.player.unlockAbility('dash', this.progress.hasDash);
+        this.player.unlockAbility('wallJump', this.progress.hasWallJump);
+
+        if (this.currentLevelId > 5 && !this.progress.isLevelUnlocked(this.currentLevelId)) {
+            this.teleportToLevel(this.progress.unlockedLevel);
+            return;
+        }
+
+        this.syncClones(true);
+        this.respawnPlayer(false);
+        this.refreshAllUI();
+    }
+
     setupCamera(level) {
         const activeHeight = this.getActiveCameraHeight(level);
         this._activeCameraWidth = level.worldWidth;
@@ -615,6 +650,7 @@ export class GameScene extends Phaser.Scene {
 
         this.inLevel = false;
         this.levelRunTimeMs = 0;
+        this._lastRecordedTimeMs = 0;
         this.currentRunRecording = [];
 
         this.builder.buildLevelEntities(newLevelData, this.progress);
@@ -664,6 +700,7 @@ export class GameScene extends Phaser.Scene {
         const wasInCampaignLevel = this.isCampaignMap() && (this.inLevel || this.player.x >= entryX - 40);
         this.inLevel = false;
         this.levelRunTimeMs = 0;
+        this._lastRecordedTimeMs = 0;
         this.currentRunRecording = [];
         this.hud.syncVisibility();
 
@@ -828,14 +865,18 @@ export class GameScene extends Phaser.Scene {
         this.levelCompleted = true;
 
         const campaign = this.isCampaignMap();
-        const finalTimeMs = Math.max(100, this.levelRunTimeMs);
+        const finalTimeMs = Math.max(100, Math.round(this.levelRunTimeMs));
 
         if (campaign && this.currentRunRecording.length > 0) {
-            this.currentRunRecording.push(this._capturePlayerFrame(finalTimeMs));
+            const last = this.currentRunRecording[this.currentRunRecording.length - 1];
+            if (!last || last.t < finalTimeMs) {
+                this.currentRunRecording.push(this._capturePlayerFrame(finalTimeMs));
+            }
         }
 
         this.inLevel = false;
         this.levelRunTimeMs = 0;
+        this._lastRecordedTimeMs = 0;
 
         cgSDK.gameplayStop();
 
@@ -947,6 +988,7 @@ export class GameScene extends Phaser.Scene {
     respawnPlayer(atLevelEntrance = false) {
         this.inLevel = false;
         this.levelRunTimeMs = 0;
+        this._lastRecordedTimeMs = 0;
         this.currentRunRecording = [];
         this.hud.syncVisibility();
 
@@ -963,13 +1005,13 @@ export class GameScene extends Phaser.Scene {
 
     _capturePlayerFrame(t) {
         return {
-            t,
-            x: this.player.x,
-            y: this.player.y,
-            vx: this.player.vx,
-            vy: this.player.vy,
-            facing: this.player.facing,
-            isGrounded: this.player.isGrounded
+            t: Math.round(t),
+            x: Math.round(this.player.x),
+            y: Math.round(this.player.y),
+            vx: Math.round(this.player.vx),
+            vy: Math.round(this.player.vy),
+            facing: this.player.facing < 0 ? -1 : 1,
+            isGrounded: Boolean(this.player.isGrounded)
         };
     }
 
@@ -981,6 +1023,7 @@ export class GameScene extends Phaser.Scene {
             if (this.player.x >= hub.entryX && this.player.x < this.currentLevelData.worldWidth) {
                 this.inLevel = true;
                 this.levelRunTimeMs = 0;
+                this._lastRecordedTimeMs = 0;
                 this.currentRunRecording = [this._capturePlayerFrame(0)];
                 this.hud.setTimerMs(0);
                 this.hud.syncVisibility();
@@ -991,6 +1034,7 @@ export class GameScene extends Phaser.Scene {
         if (this.player.x < hub.entryX - 28) {
             this.inLevel = false;
             this.levelRunTimeMs = 0;
+            this._lastRecordedTimeMs = 0;
             this.currentRunRecording = [];
             this.hud.syncVisibility();
             return;
@@ -998,7 +1042,10 @@ export class GameScene extends Phaser.Scene {
 
         this.levelRunTimeMs += dtMs;
         this.hud.setTimerMs(this.levelRunTimeMs);
-        this.currentRunRecording.push(this._capturePlayerFrame(this.levelRunTimeMs));
+        if (this.levelRunTimeMs - this._lastRecordedTimeMs >= REPLAY_SAMPLE_INTERVAL_MS) {
+            this._lastRecordedTimeMs = this.levelRunTimeMs;
+            this.currentRunRecording.push(this._capturePlayerFrame(this.levelRunTimeMs));
+        }
     }
 
     updateClones(dtMs) {

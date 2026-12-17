@@ -229,6 +229,17 @@ export class DevToolsPanel {
             this.releaseFocus();
         });
 
+        this.resetKeep5Btn = makeBtn('🧹 Reset > Lvl 5', '#9a3412', '#fed7aa', '#f97316');
+        this.resetKeep5Btn.title = 'Reset gold and levels 6+ (keep levels 1-5 and skills)';
+        this.resetKeep5Btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (this.scene.resetAfterLevel5) {
+                this.scene.resetAfterLevel5();
+            }
+            this.syncActiveLevel();
+            this.releaseFocus();
+        });
+
         this.zeroGoldBtn = makeBtn('0️⃣ 0 Gold', '#78350f', '#fde68a', '#f59e0b');
         this.zeroGoldBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -304,6 +315,7 @@ export class DevToolsPanel {
         this.container.appendChild(this.maxLevelBtn);
         this.container.appendChild(this.maxAllLevelsBtn);
         this.container.appendChild(this.resetBtn);
+        this.container.appendChild(this.resetKeep5Btn);
         this.container.appendChild(this.zeroGoldBtn);
         this.container.appendChild(this.goldGroup);
         this.container.appendChild(this.editorBtn);

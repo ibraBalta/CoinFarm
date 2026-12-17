@@ -404,6 +404,21 @@ export const UPGRADE_DEFINITIONS = {
             `x${formatGold(getCloneMultiplierValue(nextLevel, levelId))} CLONE MULT!`
         )
     },
+    clone_gold_global: {
+        title: 'CLONE GOLD (GLOBAL)',
+        scope: 'global',
+        hideLevel: true,
+        singleValue: true,
+        purchasedLabel: 'OWNED',
+        maxLevel: 1,
+        baseCost: 250000,
+        growth: 1,
+        getMaxLevelForLevel: () => 1,
+        formatCurrent: () => '+100%',
+        formatNext: () => '',
+        formatCenter: () => '+100%',
+        formatPurchase: () => '+100% CLONE GOLD (ALL LEVELS)!'
+    },
     dash_unlock: {
         title: 'DASH SKILL',
         scope: 'skill',
@@ -611,6 +626,8 @@ export class UpgradeBlock {
         const hh = h * 0.5;
         const cost = this.getCost();
         const maxed = this.isMaxed();
+        const hideLevel = Boolean(this.def.hideLevel);
+        const singleValue = Boolean(this.def.singleValue);
         const affordable = !maxed && cost !== null && currentGold >= cost;
 
         const accentColor = maxed
@@ -653,23 +670,25 @@ export class UpgradeBlock {
 
         g.fillStyle(BLOCK_THEME.bodyColor, 0.98).fillRoundedRect(-hw, -hh, w, h, 14);
 
-        const headerH = 31;
-        g.fillStyle(BLOCK_THEME.headerColor, 1)
-            .fillRoundedRect(-hw + 3, -hh + 3, w - 6, headerH, { tl: 11, tr: 11, bl: 4, br: 4 });
-        g.lineStyle(1, BLOCK_THEME.frameColor, 0.35)
-            .beginPath()
-            .moveTo(-hw + 6, -hh + 3 + headerH)
-            .lineTo(hw - 6, -hh + 3 + headerH)
-            .strokePath();
+        if (!hideLevel) {
+            const headerH = 31;
+            g.fillStyle(BLOCK_THEME.headerColor, 1)
+                .fillRoundedRect(-hw + 3, -hh + 3, w - 6, headerH, { tl: 11, tr: 11, bl: 4, br: 4 });
+            g.lineStyle(1, BLOCK_THEME.frameColor, 0.35)
+                .beginPath()
+                .moveTo(-hw + 6, -hh + 3 + headerH)
+                .lineTo(hw - 6, -hh + 3 + headerH)
+                .strokePath();
+        }
 
-        const screenTop = -hh + 38;
-        const screenH = 62;
+        const screenTop = hideLevel ? -hh + 10 : -hh + 38;
+        const screenH = hideLevel ? h - 55 : 62;
         g.fillStyle(BLOCK_THEME.screenColor, 0.98)
             .fillRoundedRect(-hw + 8, screenTop, w - 16, screenH, 8);
         g.lineStyle(1.4, BLOCK_THEME.frameColor, 0.55)
             .strokeRoundedRect(-hw + 8, screenTop, w - 16, screenH, 8);
 
-        if (!maxed) {
+        if (!maxed && !singleValue) {
             const dividerY = screenTop + 34;
             g.lineStyle(1, 0x334155, 0.65)
                 .beginPath()
@@ -711,6 +730,7 @@ export class UpgradeBlock {
     drawLevelProgressBar(maxLv, maxed) {
         const pb = this.progressBarGraphics;
         pb.clear();
+        if (this.def.hideLevel) return;
 
         const w = this.boxW;
         const hw = w * 0.5;
@@ -758,33 +778,44 @@ export class UpgradeBlock {
         this.level = Number.isFinite(maxLv) ? Math.min(level, maxLv) : level;
         const cost = this.getCost();
         const maxed = this.isMaxed();
+        const hideLevel = Boolean(this.def.hideLevel);
+        const singleValue = Boolean(this.def.singleValue);
         const affordable = !maxed && cost !== null && currentGold >= cost;
         const hh = this.boxH * 0.5;
 
         this.titleText.setText(this.def.title);
         this.titleText.setColor(BLOCK_THEME.textHex);
 
-        if (maxLv === 1) {
-            const scopeLabel = this.def.scope === 'global' ? 'GLOBAL' : 'SKILL';
-            this.levelText.setText(`${scopeLabel} • ${this.level} / 1`);
-        } else if (Number.isFinite(maxLv)) {
-            this.levelText.setText(`LV. ${this.level} / ${maxLv}`);
+        if (hideLevel) {
+            this.levelText.setVisible(false);
+            this.levelText.setText('');
         } else {
-            this.levelText.setText(`LV. ${this.level}`);
+            this.levelText.setVisible(true);
+            if (maxLv === 1) {
+                const scopeLabel = this.def.scope === 'global' ? 'GLOBAL' : 'SKILL';
+                this.levelText.setText(`${scopeLabel} • ${this.level} / 1`);
+            } else if (Number.isFinite(maxLv)) {
+                this.levelText.setText(`LV. ${this.level} / ${maxLv}`);
+            } else {
+                this.levelText.setText(`LV. ${this.level}`);
+            }
+            this.levelText.setColor(maxed ? BLOCK_THEME.maxedHex : BLOCK_THEME.subTextHex);
         }
-        this.levelText.setColor(maxed ? BLOCK_THEME.maxedHex : BLOCK_THEME.subTextHex);
 
         const maxInnerW = this.boxW - 22;
         const currentLabel = typeof this.def.formatCurrent === 'function'
             ? this.def.formatCurrent(this.level, this.levelId)
             : this.def.formatCenter(this.level, this.levelId);
 
-        if (maxed) {
-            const screenCenterY = -hh + 38 + 31;
+        const screenTop = hideLevel ? -hh + 10 : -hh + 38;
+        const screenH = hideLevel ? this.boxH - 55 : 62;
+
+        if (maxed || singleValue) {
+            const screenCenterY = screenTop + screenH * 0.5;
             this.currentValueText.setPosition(0, screenCenterY);
-            this.currentValueText.setFontSize('22px');
+            this.currentValueText.setFontSize(hideLevel ? '28px' : '22px');
             this.currentValueText.setText(currentLabel);
-            this.currentValueText.setColor(BLOCK_THEME.maxedHex);
+            this.currentValueText.setColor(maxed ? BLOCK_THEME.maxedHex : BLOCK_THEME.currentValueHex);
             this.currentValueText.setScale(1);
             if (this.currentValueText.width > maxInnerW) {
                 this.currentValueText.setScale(maxInnerW / this.currentValueText.width);
@@ -820,7 +851,7 @@ export class UpgradeBlock {
         this.priceGroup.setScale(1);
 
         if (maxed || cost === null) {
-            this.priceText.setText('MAXED');
+            this.priceText.setText(this.def.purchasedLabel || 'MAXED');
             this.priceText.setColor(BLOCK_THEME.maxedHex);
             this.priceText.setX(0);
         } else {

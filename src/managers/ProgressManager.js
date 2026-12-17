@@ -13,6 +13,7 @@ const REPLAY_STORAGE_PREFIX = 'jumpfarm_replay_v3_lvl_';
 const LEGACY_REPLAY_KEY = 'jumpfarm_replay_v2';
 const MUTE_STORAGE_KEY = 'jumpfarm_muted_v1';
 const PASSIVE_SAVE_INTERVAL_MS = 2000;
+const REPLAY_MAX_BYTES = 60000;
 
 export const MAX_AVAILABLE_LEVEL = 15;
 
@@ -20,8 +21,8 @@ export const FIRST_CLEAR_BONUSES = {
     1: 20*3, //ok
     2: 640*2, // ok
     3: 10240*2, // ok
-    4: 163840, // ok
-    5: 352256*3, // dur
+    4: 163840*4, // ok
+    5: 352256*4, // dur
     6: 757350,
     7: 1628303,
     8: 3500852,
@@ -63,6 +64,70 @@ export function computeNextClonePhase(existingPhases, durationMs) {
     return (bestStart + bestGap * 0.5) % durationMs;
 }
 
+function serializeReplay(recording) {
+    const compact = new Array(recording.length);
+    for (let i = 0; i < recording.length; i++) {
+        const f = recording[i];
+        compact[i] = [
+            Math.round(f.t || 0),
+            Math.round(f.x || 0),
+            Math.round(f.y || 0),
+            Math.round(f.vx || 0),
+            Math.round(f.vy || 0),
+            (f.facing ?? 1) < 0 ? -1 : 1,
+            f.isGrounded ? 1 : 0
+        ];
+    }
+    return JSON.stringify(compact);
+}
+
+function encodeReplayWithinLimit(recording, maxBytes = REPLAY_MAX_BYTES) {
+    if (!Array.isArray(recording) || recording.length === 0) return null;
+    let json = serializeReplay(recording);
+    if (json.length <= maxBytes) return json;
+
+    let step = 2;
+    const lastIdx = recording.length - 1;
+    while (step <= 16) {
+        const sampled = [];
+        for (let i = 0; i < lastIdx; i += step) {
+            sampled.push(recording[i]);
+        }
+        sampled.push(recording[lastIdx]);
+        json = serializeReplay(sampled);
+        if (json.length <= maxBytes) return json;
+        step *= 2;
+    }
+
+    console.warn(`[ProgressManager] Replay too large (${json.length} chars), skipped.`);
+    return null;
+}
+
+function deserializeReplay(parsed) {
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+        return { frames: [], isLegacyFormat: false };
+    }
+    const first = parsed[0];
+    if (Array.isArray(first)) {
+        const frames = [];
+        for (let i = 0; i < parsed.length; i++) {
+            const row = parsed[i];
+            if (!Array.isArray(row) || row.length < 7) continue;
+            frames.push({
+                t: Number(row[0]) || 0,
+                x: Number(row[1]) || 0,
+                y: Number(row[2]) || 0,
+                vx: Number(row[3]) || 0,
+                vy: Number(row[4]) || 0,
+                facing: Number(row[5]) < 0 ? -1 : 1,
+                isGrounded: Boolean(row[6])
+            });
+        }
+        return { frames, isLegacyFormat: false };
+    }
+    return { frames: parsed, isLegacyFormat: true };
+}
+
 function clampUpgradeLevel(upgradeId, level, levelId) {
     const maxLv = getUpgradeMaxLevel(upgradeId, levelId);
     const num = Math.max(0, Math.floor(Number(level) || 0));
@@ -86,6 +151,7 @@ export class ProgressManager {
         this.cloneTimersByLevel = {};
         this._lastSaveAt = 0;
         this._hasPendingSave = false;
+        this._isLoaded = false;
         this.resetState();
     }
 
@@ -103,7 +169,8 @@ export class ProgressManager {
 
         this.globalUpgrades = {
             dash_unlock: 0,
-            walljump_unlock: 0
+            walljump_unlock: 0,
+            clone_gold_global: 0
         };
     }
 
@@ -121,6 +188,18 @@ export class ProgressManager {
 
     get hasWallJump() {
         return (this.globalUpgrades.walljump_unlock || 0) >= 1;
+    }
+
+    get hasCloneGoldGlobal() {
+        return (this.globalUpgrades.clone_gold_global || 0) >= 1;
+    }
+
+    getGlobalCloneMultiplier() {
+        let mult = 1;
+        if (this.hasCloneGoldGlobal) {
+            mult *= 2;
+        }
+        return mult;
     }
 
     get goldUpgradeLevel() { return this.getUpgradeLevel('gold_per_run', 1); }
@@ -148,7 +227,7 @@ export class ProgressManager {
         const id = Number(levelId) || 1;
         const lv = this.getUpgradeLevel('clone_gold', id);
         const runGold = this.getGoldPerRun(id);
-        const mult = getCloneMultiplierValue(lv, id);
+        const mult = getCloneMultiplierValue(lv, id) * this.getGlobalCloneMultiplier();
         return Math.round(runGold * mult * 100) / 100;
     }
 
@@ -358,19 +437,32 @@ export class ProgressManager {
         this.flushPendingSave(false);
     }
 
-    load() {
+    load(force = false) {
+        if (!force && this._isLoaded) return;
+
         const preservedTimers = { ...this.cloneTimersByLevel };
         this.resetState();
         this.cloneTimersByLevel = preservedTimers;
+        this._isLoaded = true;
 
         try {
             const rawMute = cgSDK.getDataItem(MUTE_STORAGE_KEY);
             if (rawMute !== null) {
                 cgSDK.setUserMuted(rawMute === 'true');
             }
+        } catch (err) {
+            console.warn('[ProgressManager] Failed to load mute preference:', err);
+        }
 
-            const rawProgress = cgSDK.getDataItem(PROGRESS_STORAGE_KEY);
-            if (rawProgress) {
+        let rawProgress = null;
+        try {
+            rawProgress = cgSDK.getDataItem(PROGRESS_STORAGE_KEY);
+        } catch (err) {
+            console.warn('[ProgressManager] Failed to read progress:', err);
+        }
+
+        if (rawProgress) {
+            try {
                 const parsed = JSON.parse(rawProgress);
                 if (Number.isFinite(parsed.gold) && parsed.gold >= 0) {
                     this.gold = Math.round(parsed.gold * 1000) / 1000;
@@ -401,7 +493,7 @@ export class ProgressManager {
                     Object.keys(this.globalUpgrades).forEach((key) => {
                         const val = Number(parsed.globalUpgrades[key]);
                         if (Number.isFinite(val) && val >= 0) {
-                            this.globalUpgrades[key] = Math.floor(val);
+                            this.globalUpgrades[key] = clampUpgradeLevel(key, val, 1);
                         }
                     });
                 }
@@ -424,60 +516,75 @@ export class ProgressManager {
                         }
                     }
                 }
+            } catch (err) {
+                console.warn('[ProgressManager] Progress JSON corrupted:', err);
+            }
 
-                for (let id = 1; id <= MAX_AVAILABLE_LEVEL; id++) {
-                    const rawReplay = cgSDK.getDataItem(`${REPLAY_STORAGE_PREFIX}${id}`);
-                    if (rawReplay) {
-                        const parsedReplay = JSON.parse(rawReplay);
-                        if (Array.isArray(parsedReplay) && parsedReplay.length > 0) {
-                            this.ensureLevelState(id).bestRunRecording = parsedReplay;
+            for (let id = 1; id <= MAX_AVAILABLE_LEVEL; id++) {
+                const replayKey = `${REPLAY_STORAGE_PREFIX}${id}`;
+                try {
+                    const rawReplay = cgSDK.getDataItem(replayKey);
+                    if (!rawReplay) continue;
+                    const parsedReplay = JSON.parse(rawReplay);
+                    const { frames, isLegacyFormat } = deserializeReplay(parsedReplay);
+                    if (frames.length > 0) {
+                        this.ensureLevelState(id).bestRunRecording = frames;
+                        if (isLegacyFormat) {
+                            const compactJson = encodeReplayWithinLimit(frames);
+                            if (compactJson) {
+                                cgSDK.setDataItem(replayKey, compactJson);
+                            }
                         }
                     }
-                }
-            } else {
-                const legacyRaw = cgSDK.getDataItem(LEGACY_PROGRESS_KEY);
-                if (legacyRaw) {
-                    const legacy = JSON.parse(legacyRaw);
-                    if (Number.isFinite(legacy.gold) && legacy.gold >= 0) {
-                        this.gold = Math.round(legacy.gold * 1000) / 1000;
-                    }
-                    const lvl1 = this.ensureLevelState(1);
-                    if (Number.isFinite(legacy.goldUpgradeLevel)) {
-                        lvl1.upgrades.gold_per_run = clampUpgradeLevel(
-                            'gold_per_run',
-                            legacy.goldUpgradeLevel,
-                            1
-                        );
-                    }
-                    if (Number.isFinite(legacy.cloneUpgradeLevel)) {
-                        lvl1.upgrades.clone_count = clampUpgradeLevel(
-                            'clone_count',
-                            legacy.cloneUpgradeLevel,
-                            1
-                        );
-                    }
-                    if (Number.isFinite(legacy.cloneGoldUpgradeLevel)) {
-                        lvl1.upgrades.clone_gold = clampUpgradeLevel(
-                            'clone_gold',
-                            legacy.cloneGoldUpgradeLevel,
-                            1
-                        );
-                    }
-                    if (Number.isFinite(legacy.bestTimeMs) && legacy.bestTimeMs > 0) {
-                        lvl1.bestTimeMs = legacy.bestTimeMs;
-                    }
-                    const legacyReplayRaw = cgSDK.getDataItem(LEGACY_REPLAY_KEY);
-                    if (legacyReplayRaw) {
-                        const parsedReplay = JSON.parse(legacyReplayRaw);
-                        if (Array.isArray(parsedReplay) && parsedReplay.length > 0) {
-                            lvl1.bestRunRecording = parsedReplay;
-                        }
-                    }
-                    this.save(true, 1, true);
+                } catch (err) {
+                    console.warn(`[ProgressManager] Replay lvl ${id} corrupted, skipped:`, err);
                 }
             }
-        } catch {
-            // Storage unavailable
+            return;
+        }
+
+        try {
+            const legacyRaw = cgSDK.getDataItem(LEGACY_PROGRESS_KEY);
+            if (!legacyRaw) return;
+            const legacy = JSON.parse(legacyRaw);
+            if (Number.isFinite(legacy.gold) && legacy.gold >= 0) {
+                this.gold = Math.round(legacy.gold * 1000) / 1000;
+            }
+            const lvl1 = this.ensureLevelState(1);
+            if (Number.isFinite(legacy.goldUpgradeLevel)) {
+                lvl1.upgrades.gold_per_run = clampUpgradeLevel(
+                    'gold_per_run',
+                    legacy.goldUpgradeLevel,
+                    1
+                );
+            }
+            if (Number.isFinite(legacy.cloneUpgradeLevel)) {
+                lvl1.upgrades.clone_count = clampUpgradeLevel(
+                    'clone_count',
+                    legacy.cloneUpgradeLevel,
+                    1
+                );
+            }
+            if (Number.isFinite(legacy.cloneGoldUpgradeLevel)) {
+                lvl1.upgrades.clone_gold = clampUpgradeLevel(
+                    'clone_gold',
+                    legacy.cloneGoldUpgradeLevel,
+                    1
+                );
+            }
+            if (Number.isFinite(legacy.bestTimeMs) && legacy.bestTimeMs > 0) {
+                lvl1.bestTimeMs = legacy.bestTimeMs;
+            }
+            const legacyReplayRaw = cgSDK.getDataItem(LEGACY_REPLAY_KEY);
+            if (legacyReplayRaw) {
+                const { frames } = deserializeReplay(JSON.parse(legacyReplayRaw));
+                if (frames.length > 0) {
+                    lvl1.bestRunRecording = frames;
+                }
+            }
+            this.save(true, 1, true);
+        } catch (err) {
+            console.warn('[ProgressManager] Legacy migration failed:', err);
         }
     }
 
@@ -508,7 +615,7 @@ export class ProgressManager {
                 };
             }
 
-            cgSDK.setDataItem(
+            const ok = cgSDK.setDataItem(
                 PROGRESS_STORAGE_KEY,
                 JSON.stringify({
                     gold: this.gold,
@@ -518,18 +625,31 @@ export class ProgressManager {
                     levelStates: serializedLevels
                 })
             );
+            if (!ok) {
+                console.warn('[ProgressManager] Failed to save progress.');
+            }
+        } catch (err) {
+            console.warn('[ProgressManager] Progress serialization/save error:', err);
+        }
 
-            if (includeReplay) {
+        if (includeReplay) {
+            try {
                 const st = this.ensureLevelState(replayLevelId);
                 if (st.bestRunRecording.length > 0) {
-                    cgSDK.setDataItem(
-                        `${REPLAY_STORAGE_PREFIX}${replayLevelId}`,
-                        JSON.stringify(st.bestRunRecording)
-                    );
+                    const compactJson = encodeReplayWithinLimit(st.bestRunRecording);
+                    if (compactJson) {
+                        const ok = cgSDK.setDataItem(
+                            `${REPLAY_STORAGE_PREFIX}${replayLevelId}`,
+                            compactJson
+                        );
+                        if (!ok) {
+                            console.warn(`[ProgressManager] Failed to save replay lvl ${replayLevelId}.`);
+                        }
+                    }
                 }
+            } catch (err) {
+                console.warn(`[ProgressManager] Replay lvl ${replayLevelId} save error:`, err);
             }
-        } catch {
-            // Ignore storage quota / access errors
         }
     }
 
@@ -541,6 +661,39 @@ export class ProgressManager {
             cgSDK.removeDataItem(`${REPLAY_STORAGE_PREFIX}${id}`);
         }
         this.resetState();
+    }
+
+    resetProgressKeepLevelsAndSkills(maxKeptLevel = 5) {
+        const keptLevel = Math.max(0, Math.min(MAX_AVAILABLE_LEVEL, Math.floor(Number(maxKeptLevel) || 0)));
+
+        this.gold = 0;
+        this._hasPendingSave = false;
+
+        this.completedLevels = this.completedLevels.filter(
+            (lvl) => Number.isInteger(lvl) && lvl >= 1 && lvl <= keptLevel
+        );
+
+        const maxUnlockedFromCompleted = this.completedLevels.reduce(
+            (acc, lvl) => Math.max(acc, lvl + 1),
+            1
+        );
+        this.unlockedLevel = Math.min(MAX_AVAILABLE_LEVEL, maxUnlockedFromCompleted);
+
+        for (let id = keptLevel + 1; id <= MAX_AVAILABLE_LEVEL; id++) {
+            this.levelStates[id] = createEmptyLevelState();
+            delete this.cloneTimersByLevel[id];
+            cgSDK.removeDataItem(`${REPLAY_STORAGE_PREFIX}${id}`);
+        }
+
+        Object.keys(this.globalUpgrades).forEach((key) => {
+            const def = UPGRADE_DEFINITIONS[key];
+            if (!def) return;
+            if (def.scope !== 'skill' && key !== 'clone_gold_global') {
+                this.globalUpgrades[key] = 0;
+            }
+        });
+
+        this.save(false, 1, true);
     }
 
     saveMutePreference(isMuted) {

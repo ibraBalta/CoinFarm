@@ -152,18 +152,23 @@ class CrazyGamesManager {
                 }
                 const localValue = window.localStorage.getItem(key);
                 if (localValue !== null) {
-                    window.CrazyGames.SDK.data.setItem(key, localValue);
+                    try {
+                        window.CrazyGames.SDK.data.setItem(key, localValue);
+                    } catch (err) {
+                        console.warn(`[cgSDK] Migration localStorage -> SDK.data failed (${key}):`, err);
+                    }
                     return localValue;
                 }
                 return null;
-            } catch {
-                // Fallback to localStorage below
+            } catch (err) {
+                console.warn(`[cgSDK] SDK.data.getItem(${key}) failed:`, err);
             }
         }
 
         try {
             return window.localStorage.getItem(key);
-        } catch {
+        } catch (err) {
+            console.warn(`[cgSDK] localStorage.getItem(${key}) failed:`, err);
             return null;
         }
     }
@@ -172,16 +177,25 @@ class CrazyGamesManager {
         if (this.isEnabled && window.CrazyGames?.SDK?.data) {
             try {
                 window.CrazyGames.SDK.data.setItem(key, value);
-                return;
-            } catch {
-                // Fallback to localStorage below
+                return true;
+            } catch (err) {
+                console.warn(
+                    `[cgSDK] SDK.data.setItem(${key}) failed (${String(value).length} chars):`,
+                    err
+                );
+                return false;
             }
         }
 
         try {
             window.localStorage.setItem(key, value);
-        } catch {
-            // Ignore storage quota / access errors
+            return true;
+        } catch (err) {
+            console.warn(
+                `[cgSDK] localStorage.setItem(${key}) failed (${String(value).length} chars):`,
+                err
+            );
+            return false;
         }
     }
 
@@ -189,15 +203,15 @@ class CrazyGamesManager {
         if (this.isEnabled && window.CrazyGames?.SDK?.data) {
             try {
                 window.CrazyGames.SDK.data.removeItem(key);
-            } catch {
-                // Ignore SDK data errors
+            } catch (err) {
+                console.warn(`[cgSDK] SDK.data.removeItem(${key}) failed:`, err);
             }
         }
 
         try {
             window.localStorage.removeItem(key);
-        } catch {
-            // Ignore storage access errors
+        } catch (err) {
+            console.warn(`[cgSDK] localStorage.removeItem(${key}) failed:`, err);
         }
     }
 
