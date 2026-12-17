@@ -8,7 +8,16 @@ export class LevelEditor {
         this.isEditorActive = false;
         this.isMinimized = false;
         this.isTesting = false;
-        this.snapSize = 10;
+        this.isConfirmOpen = false;
+        this._confirmAction = null;
+
+        this.dragSnap = 10;
+
+        this.testRunMs = 0;
+        this.testTimerFrozen = false;
+        this._wasTestingDead = false;
+        this._wasTestingCompleted = false;
+        this._lastTimerKey = '';
 
         // Sélection : null | { kind: 'platform', index } | { kind: 'spawn' } | { kind: 'goal' }
         this.selection = null;
@@ -21,11 +30,19 @@ export class LevelEditor {
         this.overlayGraphics = scene.add.graphics();
         this.overlayGraphics.setDepth(120);
 
+        this.injectStyles();
         if (this.showLauncher) {
             this.createLauncherButton();
         }
-        this.createHorizontalBar();
+        this.createTopRightControls();
+        this.createRunTimer();
+        this.createDock();
+        this.createConfirmModal();
         this.bindCanvasEvents();
+    }
+
+    snap(v) {
+        return Math.round(v / this.dragSnap) * this.dragSnap;
     }
 
     createBlankLevel() {
@@ -46,9 +63,176 @@ export class LevelEditor {
             spawn: { x: 30, y: 580 },
             goal: { x: 1060, y: 480 },
             platforms: [
-                { x: 0, y: 580, width: 180, height: 30, type: 'block', angle: 0, z: 0 },
+                { x: 0, y: 580, width: 180, height: 30, type: 'block', angle: 0, z: 0 }
             ]
         };
+    }
+
+    injectStyles() {
+        if (this.styleEl) return;
+        this.styleEl = document.createElement('style');
+        this.styleEl.textContent = `
+            .le-ui, .le-ui * {
+                box-sizing: border-box;
+                font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+                user-select: none;
+                -webkit-user-select: none;
+                -moz-user-select: none;
+                -ms-user-select: none;
+            }
+            .le-btn {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 5px;
+                height: 30px;
+                padding: 0 10px;
+                border-radius: 7px;
+                border: 1px solid rgba(148, 163, 184, 0.22);
+                background: rgba(30, 41, 59, 0.92);
+                color: #e2e8f0;
+                font-size: 11.5px;
+                font-weight: 700;
+                cursor: pointer;
+                white-space: nowrap;
+                transition: transform 0.08s ease, background 0.14s ease, border-color 0.14s ease;
+            }
+            .le-btn:hover {
+                background: rgba(51, 65, 85, 0.96);
+                border-color: rgba(248, 250, 252, 0.35);
+            }
+            .le-btn:active {
+                transform: scale(0.96);
+            }
+            .le-btn-test {
+                background: #16a34a;
+                border-color: #22c55e;
+                color: #ffffff;
+                min-width: 96px;
+            }
+            .le-btn-test:hover {
+                background: #15803d;
+            }
+            .le-btn-test.is-testing {
+                background: #ea580c;
+                border-color: #fb923c;
+            }
+            .le-btn-test.is-testing:hover {
+                background: #c2410c;
+            }
+            .le-btn-accent {
+                background: rgba(217, 119, 6, 0.22);
+                border-color: rgba(251, 191, 36, 0.55);
+                color: #fde68a;
+            }
+            .le-btn-accent:hover {
+                background: rgba(217, 119, 6, 0.36);
+                border-color: rgba(251, 191, 36, 0.85);
+            }
+            .le-btn-danger {
+                background: rgba(127, 29, 29, 0.72);
+                border-color: rgba(248, 113, 113, 0.45);
+                color: #fecaca;
+            }
+            .le-btn-danger:hover {
+                background: rgba(185, 28, 28, 0.9);
+                border-color: rgba(248, 113, 113, 0.85);
+            }
+            .le-btn-solid-danger {
+                background: #dc2626;
+                border-color: #ef4444;
+                color: #ffffff;
+            }
+            .le-btn-solid-danger:hover {
+                background: #b91c1c;
+            }
+            .le-btn-icon {
+                width: 28px;
+                height: 28px;
+                padding: 0;
+            }
+            .le-sep {
+                width: 1px;
+                height: 18px;
+                background: rgba(148, 163, 184, 0.22);
+                margin: 0 2px;
+                flex-shrink: 0;
+            }
+            .le-chip {
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+                height: 28px;
+                padding: 0 8px;
+                border-radius: 7px;
+                background: rgba(2, 6, 23, 0.55);
+                border: 1px solid rgba(148, 163, 184, 0.18);
+                color: #94a3b8;
+                font-size: 11px;
+                font-weight: 700;
+            }
+            .le-input {
+                width: 60px;
+                height: 22px;
+                background: rgba(15, 23, 42, 0.95);
+                border: 1px solid rgba(148, 163, 184, 0.25);
+                border-radius: 5px;
+                color: #f8fafc;
+                font-size: 11px;
+                font-weight: 700;
+                font-variant-numeric: tabular-nums;
+                padding: 0 4px;
+                text-align: center;
+                outline: none;
+            }
+            .le-input-map {
+                width: 94px;
+            }
+            .le-input-coord {
+                width: 80px;
+            }
+            .le-input-size {
+                width: 66px;
+            }
+            .le-input:focus {
+                border-color: #fbbf24;
+            }
+            .le-swatch {
+                width: 10px;
+                height: 10px;
+                border-radius: 3px;
+                flex-shrink: 0;
+                box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
+            }
+            .le-code-area {
+                flex: 1;
+                background: rgba(2, 6, 23, 0.96);
+                color: #38bdf8;
+                border: 1px solid rgba(56, 189, 248, 0.28);
+                border-radius: 8px;
+                padding: 8px;
+                font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+                font-size: 11px;
+                resize: vertical;
+                outline: none;
+                user-select: text !important;
+                -webkit-user-select: text !important;
+                -moz-user-select: text !important;
+                -ms-user-select: text !important;
+            }
+        `;
+        document.head.appendChild(this.styleEl);
+    }
+
+    stopUiPropagation(el) {
+        ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'click', 'wheel'].forEach((evt) => {
+            el.addEventListener(evt, (e) => e.stopPropagation());
+        });
+        el.addEventListener('keydown', (e) => {
+            if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+                e.stopPropagation();
+            }
+        });
     }
 
     releaseFocusToGame() {
@@ -62,25 +246,15 @@ export class LevelEditor {
 
     createLauncherButton() {
         this.launcherBtn = document.createElement('button');
-        this.launcherBtn.textContent = '🛠️ Ouvrir Editor';
+        this.launcherBtn.className = 'le-ui le-btn le-btn-accent';
+        this.launcherBtn.textContent = '🛠️ Editor';
         this.launcherBtn.tabIndex = -1;
         Object.assign(this.launcherBtn.style, {
             position: 'fixed',
-            bottom: '12px',
-            left: '12px',
+            bottom: 'max(12px, env(safe-area-inset-bottom))',
+            left: 'max(12px, env(safe-area-inset-left))',
             zIndex: '99999',
-            padding: '8px 14px',
-            fontFamily: 'system-ui, -apple-system, sans-serif',
-            fontSize: '12px',
-            fontWeight: '700',
-            color: '#fbbf24',
-            backgroundColor: 'rgba(15, 23, 42, 0.92)',
-            border: '1px solid rgba(251, 191, 36, 0.5)',
-            borderRadius: '8px',
-            boxShadow: '0 6px 18px rgba(0, 0, 0, 0.45)',
-            cursor: 'pointer',
-            userSelect: 'none',
-            WebkitUserSelect: 'none'
+            boxShadow: '0 8px 22px rgba(0, 0, 0, 0.45)'
         });
 
         this.launcherBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -92,159 +266,317 @@ export class LevelEditor {
         document.body.appendChild(this.launcherBtn);
     }
 
-    createHorizontalBar() {
+    createTopRightControls() {
+        this.topRightBar = document.createElement('div');
+        this.topRightBar.className = 'le-ui';
+        Object.assign(this.topRightBar.style, {
+            position: 'fixed',
+            top: 'max(12px, env(safe-area-inset-top))',
+            right: 'max(12px, env(safe-area-inset-right))',
+            zIndex: '100000',
+            display: 'none',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '5px',
+            borderRadius: '10px',
+            backgroundColor: 'rgba(15, 23, 42, 0.9)',
+            border: '1px solid rgba(148, 163, 184, 0.25)',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+            backdropFilter: 'blur(10px)'
+        });
+
+        this.stopUiPropagation(this.topRightBar);
+
+        this.topRightBar.innerHTML = `
+            <button id="le-min-btn" class="le-btn le-btn-accent" tabindex="-1">▾ Réduire</button>
+            <button id="le-quit-btn" class="le-btn le-btn-danger" tabindex="-1">✕ Quitter</button>
+        `;
+
+        document.body.appendChild(this.topRightBar);
+
+        this.topRightBar.querySelector('#le-min-btn').addEventListener('click', () => {
+            this.toggleMinimize(!this.isMinimized);
+        });
+
+        this.topRightBar.querySelector('#le-quit-btn').addEventListener('click', () => {
+            this.openConfirmModal({
+                title: 'Quitter l’éditeur ?',
+                desc: 'Les modifications non exportées seront perdues.',
+                confirmLabel: 'Quitter',
+                onConfirm: () => this.quitEditor()
+            });
+        });
+    }
+
+    createRunTimer() {
+        this.timerEl = document.createElement('div');
+        this.timerEl.className = 'le-ui';
+        Object.assign(this.timerEl.style, {
+            position: 'fixed',
+            top: 'max(12px, env(safe-area-inset-top))',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: '99999',
+            display: 'none',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '7px',
+            minWidth: '132px',
+            padding: '7px 16px',
+            borderRadius: '999px',
+            backgroundColor: 'rgba(15, 23, 42, 0.92)',
+            border: '1.5px solid rgba(56, 189, 248, 0.78)',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.5)',
+            backdropFilter: 'blur(8px)',
+            pointerEvents: 'none'
+        });
+
+        this.timerEl.innerHTML = `
+            <span id="le-timer-icon" style="font-size:13px;line-height:1;">⏱</span>
+            <span id="le-timer-val" style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:18px;font-weight:900;color:#f8fafc;font-variant-numeric:tabular-nums;letter-spacing:0.3px;">0.00 s</span>
+        `;
+
+        document.body.appendChild(this.timerEl);
+    }
+
+    createDock() {
         this.dock = document.createElement('div');
+        this.dock.className = 'le-ui';
         Object.assign(this.dock.style, {
             position: 'fixed',
-            bottom: '10px',
+            bottom: 'max(10px, env(safe-area-inset-bottom))',
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: '99999',
             display: 'none',
             flexDirection: 'column',
-            width: 'min(1260px, calc(100vw - 24px))',
-            fontFamily: 'system-ui, -apple-system, sans-serif',
-            fontSize: '12px',
-            color: '#f8fafc',
-            backgroundColor: 'rgba(15, 23, 42, 0.95)',
-            border: '1px solid rgba(251, 191, 36, 0.45)',
-            borderRadius: '10px',
-            boxShadow: '0 10px 30px rgba(0, 0, 0, 0.6)',
-            backdropFilter: 'blur(6px)',
-            userSelect: 'none',
-            WebkitUserSelect: 'none'
+            gap: '7px',
+            width: 'min(1060px, calc(100vw - 20px))',
+            maxHeight: '46vh',
+            overflowY: 'auto',
+            padding: '9px 10px',
+            backgroundColor: 'rgba(15, 23, 42, 0.92)',
+            border: '1px solid rgba(251, 191, 36, 0.35)',
+            borderRadius: '14px',
+            boxShadow: '0 16px 40px rgba(0, 0, 0, 0.62)',
+            backdropFilter: 'blur(12px)'
         });
 
-        ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'click', 'wheel'].forEach((evt) => {
-            this.dock.addEventListener(evt, (e) => e.stopPropagation());
-        });
-
-        this.dock.addEventListener('keydown', (e) => {
-            if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
-                e.stopPropagation();
-            }
-        });
+        this.stopUiPropagation(this.dock);
 
         this.dock.innerHTML = `
-      <!-- Barre supérieure -->
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 10px;background:#1e293b;border-bottom:1px solid #334155;border-radius:10px 10px 0 0;gap:8px;flex-wrap:wrap;">
-        <div style="display:flex;align-items:center;gap:6px;">
-          <span style="font-weight:800;color:#fbbf24;margin-right:4px;">🛠️ EDITOR</span>
-          <button id="le-test-btn" style="padding:5px 12px;border:none;border-radius:6px;background:#16a34a;color:#fff;font-weight:700;cursor:pointer;">▶ Tester la map</button>
-          <button id="le-clear-btn" style="padding:5px 9px;border:1px solid #475569;border-radius:6px;background:#0f172a;color:#cbd5e1;font-weight:600;cursor:pointer;">🆕 Vierge</button>
-          <label style="display:flex;align-items:center;gap:4px;background:#0f172a;padding:4px 8px;border-radius:6px;border:1px solid #334155;cursor:pointer;font-size:11px;">
-            <input id="le-snap-chk" type="checkbox" checked />
-            <span>Grille</span>
-          </label>
-          <label style="display:flex;align-items:center;gap:4px;font-size:11px;color:#94a3b8;">
-            Map:
-            <input id="le-world-w" type="number" step="100" min="1280" value="1280" style="width:58px;background:#0f172a;border:1px solid #334155;color:#fff;padding:3px 4px;border-radius:4px;"/>
-            ×
-            <input id="le-world-h" type="number" step="100" min="720" value="720" style="width:54px;background:#0f172a;border:1px solid #334155;color:#fff;padding:3px 4px;border-radius:4px;"/>
-          </label>
-        </div>
+            <!-- Ligne 1 : actions principales -->
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <button id="le-test-btn" class="le-btn le-btn-test" tabindex="-1">▶ Tester</button>
+                    <div class="le-sep"></div>
+                    <button id="le-spawn-here-btn" class="le-btn" tabindex="-1" style="border-color:rgba(251,191,36,0.45);color:#fef08a;">🚩 Spawn ici</button>
+                    <button id="le-goal-here-btn" class="le-btn" tabindex="-1" style="border-color:rgba(52,211,153,0.45);color:#6ee7b7;">🌀 Fin ici</button>
+                    <div class="le-sep"></div>
+                    <div class="le-chip">
+                        <span>Map</span>
+                        <input id="le-world-w" class="le-input le-input-map" type="number" step="100" min="1280" value="1280" />
+                        <span>×</span>
+                        <input id="le-world-h" class="le-input le-input-map" type="number" step="100" min="720" value="720" />
+                    </div>
+                </div>
 
-        <div style="display:flex;align-items:center;gap:6px;">
-          <span style="font-size:11px;color:#94a3b8;">Glisser = Déplacer • Flèches = 1px • Molette = Pivoter • Clic droit = Caméra</span>
-          <button id="le-export-btn" style="padding:5px 10px;border:none;border-radius:6px;background:#d97706;color:#fff;font-weight:700;cursor:pointer;">📋 Copier JS</button>
-          <button id="le-import-btn" style="padding:5px 9px;border:1px solid #475569;border-radius:6px;background:#0f172a;color:#cbd5e1;font-weight:600;cursor:pointer;">📥 Importer</button>
-          <button id="le-min-btn" style="padding:5px 10px;border:1px solid #fbbf24;border-radius:6px;background:#0f172a;color:#fbbf24;font-weight:700;cursor:pointer;">▾ Réduire</button>
-          <button id="le-quit-btn" style="padding:5px 10px;border:1px solid #ef4444;border-radius:6px;background:#7f1d1d;color:#fecaca;font-weight:700;cursor:pointer;">✕ Quitter</button>
-        </div>
-      </div>
-
-      <!-- Corps horizontal -->
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;gap:10px;flex-wrap:wrap;">
-        <!-- Palette -->
-        <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
-          <button class="le-add-btn" data-type="block" style="padding:6px 10px;border:1px solid #475569;border-radius:6px;background:#9c6234;color:#fff;font-weight:700;cursor:pointer;">🧱 Bloc</button>
-          <button class="le-add-btn" data-type="spikes" style="padding:6px 10px;border:1px solid #475569;border-radius:6px;background:#334155;color:#f87171;font-weight:700;cursor:pointer;">🔺 Piques</button>
-          <button class="le-add-btn" data-type="trampoline" style="padding:6px 10px;border:1px solid #475569;border-radius:6px;background:#6d28d9;color:#e9d5ff;font-weight:700;cursor:pointer;">🟣 Trampoline</button>
-          <button class="le-add-btn" data-type="ice" style="padding:6px 10px;border:1px solid #475569;border-radius:6px;background:#0369a1;color:#bae6fd;font-weight:700;cursor:pointer;">❄️ Glace</button>
-          <button class="le-add-btn" data-type="chocolate" style="padding:6px 10px;border:1px solid #475569;border-radius:6px;background:#4e1c0d;color:#fde68a;font-weight:700;cursor:pointer;">🍫 Chocolat</button>
-          <button id="le-toggle-goal" style="padding:6px 10px;border:1px solid #475569;border-radius:6px;background:#1e293b;color:#34d399;font-weight:700;cursor:pointer;">🌀 Fin : ON</button>
-        </div>
-
-        <!-- Inspecteur de sélection -->
-        <div style="display:flex;align-items:center;gap:8px;background:#1e293b;padding:5px 10px;border-radius:7px;border:1px solid #334155;min-height:36px;flex-wrap:wrap;">
-          <span id="le-no-sel" style="color:#94a3b8;font-size:11px;">Clique et glisse un bloc, le Spawn (🚩) ou la Fin (🌀)</span>
-
-          <div id="le-sel-controls" style="display:none;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span id="le-sel-label" style="font-weight:700;color:#fbbf24;font-size:11px;">BLOC</span>
-
-            <label style="font-size:11px;color:#94a3b8;">X:<input id="le-in-x" type="number" step="1" style="width:54px;margin-left:3px;background:#0f172a;border:1px solid #475569;color:#fff;padding:2px 4px;border-radius:4px;"/></label>
-            <label style="font-size:11px;color:#94a3b8;">Y:<input id="le-in-y" type="number" step="1" style="width:54px;margin-left:3px;background:#0f172a;border:1px solid #475569;color:#fff;padding:2px 4px;border-radius:4px;"/></label>
-
-            <!-- Contrôles spécifiques aux plateformes -->
-            <div id="le-plat-only" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <label style="font-size:11px;color:#94a3b8;">L:<input id="le-in-w" type="number" step="10" min="16" style="width:50px;margin-left:3px;background:#0f172a;border:1px solid #475569;color:#fff;padding:2px 4px;border-radius:4px;"/></label>
-              <label style="font-size:11px;color:#94a3b8;">H:<input id="le-in-h" type="number" step="10" min="12" style="width:50px;margin-left:3px;background:#0f172a;border:1px solid #475569;color:#fff;padding:2px 4px;border-radius:4px;"/></label>
-              <label style="font-size:11px;color:#94a3b8;">Rot°:<input id="le-in-angle" type="number" step="15" style="width:48px;margin-left:3px;background:#0f172a;border:1px solid #475569;color:#fff;padding:2px 4px;border-radius:4px;"/></label>
-
-              <div style="display:flex;align-items:center;gap:3px;">
-                <label style="font-size:11px;color:#94a3b8;">Z:<input id="le-in-z" type="number" step="1" style="width:42px;margin-left:3px;background:#0f172a;border:1px solid #475569;color:#fff;padding:2px 4px;border-radius:4px;"/></label>
-                <button id="le-z-down" title="Reculer (Z - 1)" style="padding:2px 5px;border:1px solid #475569;border-radius:4px;background:#0f172a;color:#cbd5e1;font-size:10px;cursor:pointer;">▼</button>
-                <button id="le-z-up" title="Avancer (Z + 1)" style="padding:2px 5px;border:1px solid #475569;border-radius:4px;background:#0f172a;color:#cbd5e1;font-size:10px;cursor:pointer;">▲</button>
-              </div>
-
-              <div id="le-bounce-wrap" style="display:none;align-items:center;gap:4px;">
-                <span style="font-size:11px;color:#d8b4fe;">Rebond:</span>
-                <input id="le-in-bounce" type="range" min="650" max="1650" step="25" value="1050" style="width:85px;cursor:pointer;"/>
-                <span id="le-bounce-txt" style="font-size:11px;font-weight:700;color:#d8b4fe;">1050</span>
-              </div>
-
-              <button id="le-dup-btn" title="Dupliquer" style="padding:3px 7px;border:none;border-radius:4px;background:#334155;color:#fff;cursor:pointer;">⧉</button>
-              <button id="le-del-btn" title="Supprimer (Suppr)" style="padding:3px 7px;border:none;border-radius:4px;background:#dc2626;color:#fff;cursor:pointer;">🗑</button>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <button id="le-clear-btn" class="le-btn le-btn-danger" tabindex="-1">🆕 Vierge</button>
+                    <button id="le-export-btn" class="le-btn le-btn-accent" tabindex="-1">📋 Copier JS</button>
+                    <button id="le-import-btn" class="le-btn" tabindex="-1">📥 Importer</button>
+                </div>
             </div>
-          </div>
-        </div>
-      </div>
 
-      <!-- Zone code export/import -->
-      <div id="le-io-drawer" style="display:none;padding:0 10px 8px 10px;">
-        <div style="display:flex;gap:6px;">
-          <textarea id="le-code-area" rows="3" placeholder="Colle le code JS d'un niveau ici puis clique sur Charger..." style="flex:1;background:#020617;color:#38bdf8;border:1px solid #334155;border-radius:6px;padding:6px;font-family:monospace;font-size:11px;user-select:text;-webkit-user-select:text;"></textarea>
-          <button id="le-apply-import" style="padding:0 12px;border:none;border-radius:6px;background:#0284c7;color:#fff;font-weight:700;cursor:pointer;">Charger</button>
-        </div>
-      </div>
-    `;
+            <!-- Ligne 2 : palette -->
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <button class="le-btn le-add-btn" data-type="block" tabindex="-1"><span class="le-swatch" style="background:#c08552;"></span>Bloc</button>
+                <button class="le-btn le-add-btn" data-type="spikes" tabindex="-1"><span class="le-swatch" style="background:#f87171;"></span>Piques</button>
+                <button class="le-btn le-add-btn" data-type="trampoline" tabindex="-1"><span class="le-swatch" style="background:#a855f7;"></span>Trampoline</button>
+                <button class="le-btn le-add-btn" data-type="ice" tabindex="-1"><span class="le-swatch" style="background:#38bdf8;"></span>Glace</button>
+                <button class="le-btn le-add-btn" data-type="chocolate" tabindex="-1"><span class="le-swatch" style="background:#8c3b1e;"></span>Chocolat</button>
+            </div>
 
-        this.dock.querySelectorAll('button').forEach((btn) => {
-            btn.tabIndex = -1;
-        });
+            <!-- Ligne 3 : inspecteur (affiché uniquement quand un élément est sélectionné) -->
+            <div id="le-inspector" style="display:none;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 8px;border-radius:9px;background:rgba(30,41,59,0.78);border:1px solid rgba(148,163,184,0.2);">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <span id="le-sel-label" style="font-size:11px;font-weight:900;color:#fbbf24;padding-right:2px;">BLOC</span>
+
+                    <div class="le-chip"><span>X</span><input id="le-in-x" class="le-input le-input-coord" type="number" step="1" /></div>
+                    <div class="le-chip"><span>Y</span><input id="le-in-y" class="le-input le-input-coord" type="number" step="1" /></div>
+
+                    <div id="le-plat-only" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <div class="le-chip"><span>L</span><input id="le-in-w" class="le-input le-input-size" type="number" step="10" min="10" /></div>
+                        <div class="le-chip"><span>H</span><input id="le-in-h" class="le-input le-input-size" type="number" step="10" min="10" /></div>
+                        <div class="le-chip"><span>°</span><input id="le-in-angle" class="le-input" type="number" step="15" style="width:56px;" /></div>
+
+                        <div class="le-chip" style="gap:3px;">
+                            <span>Z</span>
+                            <button id="le-z-down" class="le-btn le-btn-icon" tabindex="-1" style="width:20px;height:20px;font-size:10px;border-radius:4px;">−</button>
+                            <input id="le-in-z" class="le-input" type="number" step="1" style="width:48px;" />
+                            <button id="le-z-up" class="le-btn le-btn-icon" tabindex="-1" style="width:20px;height:20px;font-size:10px;border-radius:4px;">+</button>
+                        </div>
+
+                        <div id="le-bounce-wrap" class="le-chip" style="display:none;color:#d8b4fe;gap:6px;">
+                            <span>Rebond</span>
+                            <input id="le-in-bounce" type="range" min="650" max="1650" step="25" value="1050" style="width:76px;cursor:pointer;accent-color:#a855f7;" />
+                            <span id="le-bounce-txt" style="min-width:30px;text-align:right;">1050</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="display:flex;align-items:center;gap:5px;">
+                    <button id="le-dup-btn" class="le-btn le-btn-icon" tabindex="-1" title="Dupliquer">⧉</button>
+                    <button id="le-del-btn" class="le-btn le-btn-icon le-btn-danger" tabindex="-1" title="Supprimer">🗑</button>
+                </div>
+            </div>
+
+            <!-- Tiroir import / export -->
+            <div id="le-io-drawer" style="display:none;flex-direction:column;gap:5px;">
+                <div style="display:flex;gap:6px;align-items:stretch;">
+                    <textarea id="le-code-area" class="le-code-area" rows="3" placeholder="Colle le code JS d’un niveau ici..."></textarea>
+                    <div style="display:flex;flex-direction:column;gap:5px;">
+                        <button id="le-apply-import" class="le-btn" tabindex="-1" style="background:#0284c7;border-color:#38bdf8;color:#fff;flex:1;">Charger</button>
+                        <button id="le-io-close" class="le-btn" tabindex="-1" style="height:26px;">Fermer</button>
+                    </div>
+                </div>
+                <span id="le-io-status" style="display:none;font-size:11px;font-weight:700;color:#fca5a5;"></span>
+            </div>
+        `;
 
         document.body.appendChild(this.dock);
-
-        this.minimizedPill = document.createElement('button');
-        this.minimizedPill.textContent = '🛠️ Editor ▴';
-        this.minimizedPill.tabIndex = -1;
-        Object.assign(this.minimizedPill.style, {
-            position: 'fixed',
-            bottom: '12px',
-            left: '12px',
-            zIndex: '99999',
-            display: 'none',
-            padding: '7px 13px',
-            fontFamily: 'system-ui, -apple-system, sans-serif',
-            fontSize: '12px',
-            fontWeight: '700',
-            color: '#fbbf24',
-            backgroundColor: 'rgba(15, 23, 42, 0.94)',
-            border: '1px solid rgba(251, 191, 36, 0.55)',
-            borderRadius: '8px',
-            boxShadow: '0 6px 18px rgba(0, 0, 0, 0.45)',
-            cursor: 'pointer',
-            userSelect: 'none',
-            WebkitUserSelect: 'none'
-        });
-        this.minimizedPill.addEventListener('pointerdown', (e) => e.stopPropagation());
-        this.minimizedPill.addEventListener('click', (e) => {
-            e.stopPropagation();
-            this.toggleMinimize(false);
-        });
-        document.body.appendChild(this.minimizedPill);
-
         this.bindDockEvents();
+    }
+
+    createConfirmModal() {
+        this.confirmModal = document.createElement('div');
+        this.confirmModal.className = 'le-ui';
+        Object.assign(this.confirmModal.style, {
+            position: 'fixed',
+            inset: '0',
+            zIndex: '100001',
+            display: 'none',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+            backgroundColor: 'rgba(2, 6, 23, 0.62)',
+            backdropFilter: 'blur(4px)'
+        });
+
+        this.stopUiPropagation(this.confirmModal);
+
+        this.confirmModal.innerHTML = `
+            <div style="width:min(340px, 100%);padding:16px 18px;border-radius:14px;background:rgba(15,23,42,0.98);border:1px solid rgba(251,191,36,0.45);box-shadow:0 20px 50px rgba(0,0,0,0.65);display:flex;flex-direction:column;gap:12px;">
+                <div style="display:flex;flex-direction:column;gap:4px;">
+                    <span id="le-confirm-title" style="font-size:15px;font-weight:800;color:#f8fafc;">Confirmer</span>
+                    <span id="le-confirm-desc" style="font-size:12px;color:#94a3b8;line-height:1.4;"></span>
+                </div>
+                <div style="display:flex;justify-content:flex-end;gap:8px;">
+                    <button id="le-confirm-cancel" class="le-btn" tabindex="-1">Annuler</button>
+                    <button id="le-confirm-ok" class="le-btn le-btn-solid-danger" tabindex="-1">Confirmer</button>
+                </div>
+            </div>
+        `;
+
+        document.body.appendChild(this.confirmModal);
+
+        this.confirmModal.querySelector('#le-confirm-cancel').addEventListener('click', () => {
+            this.closeConfirmModal();
+        });
+
+        this.confirmModal.querySelector('#le-confirm-ok').addEventListener('click', () => {
+            const action = this._confirmAction;
+            this.closeConfirmModal();
+            if (typeof action === 'function') action();
+        });
+
+        this.confirmModal.addEventListener('click', (e) => {
+            if (e.target === this.confirmModal) this.closeConfirmModal();
+        });
+    }
+
+    openConfirmModal({ title, desc, confirmLabel = 'Confirmer', onConfirm }) {
+        this.isConfirmOpen = true;
+        this._confirmAction = onConfirm;
+        this.confirmModal.querySelector('#le-confirm-title').textContent = title;
+        this.confirmModal.querySelector('#le-confirm-desc').textContent = desc;
+        this.confirmModal.querySelector('#le-confirm-ok').textContent = confirmLabel;
+        this.confirmModal.style.display = 'flex';
+    }
+
+    closeConfirmModal() {
+        this.isConfirmOpen = false;
+        this._confirmAction = null;
+        this.confirmModal.style.display = 'none';
+        this.releaseFocusToGame();
+    }
+
+    formatTimer(ms) {
+        const safeMs = Math.max(0, ms);
+        const totalSec = safeMs / 1000;
+        if (totalSec >= 60) {
+            const mins = Math.floor(totalSec / 60);
+            const secs = (totalSec - mins * 60).toFixed(2).padStart(5, '0');
+            return `${mins}:${secs}`;
+        }
+        return `${totalSec.toFixed(2)} s`;
+    }
+
+    resetTestTimer() {
+        this.testRunMs = 0;
+        this.testTimerFrozen = false;
+        this._renderTimer(false);
+    }
+
+    _renderTimer(isCompleted) {
+        const key = `${isCompleted ? 1 : 0}:${Math.floor(this.testRunMs / 10)}`;
+        if (key === this._lastTimerKey) return;
+        this._lastTimerKey = key;
+
+        const iconEl = this.timerEl.querySelector('#le-timer-icon');
+        const valEl = this.timerEl.querySelector('#le-timer-val');
+        valEl.textContent = this.formatTimer(this.testRunMs);
+
+        if (isCompleted) {
+            this.timerEl.style.borderColor = 'rgba(52, 211, 153, 0.95)';
+            iconEl.textContent = '✓';
+            valEl.style.color = '#34d399';
+        } else {
+            this.timerEl.style.borderColor = 'rgba(56, 189, 248, 0.78)';
+            iconEl.textContent = '⏱';
+            valEl.style.color = '#f8fafc';
+        }
+    }
+
+    getCameraCenterWorld() {
+        const cam = this.scene.cameras.main;
+        const pt = cam.getWorldPoint(cam.x + cam.width * 0.5, cam.y + cam.height * 0.5);
+        return {
+            x: Phaser.Math.Clamp(this.snap(pt.x), 0, this.levelData.worldWidth),
+            y: Phaser.Math.Clamp(this.snap(pt.y), 0, this.levelData.worldHeight)
+        };
+    }
+
+    placeSpawnHere() {
+        if (this.isTesting) this.setTestingMode(false);
+        this.scene.cameras.main.stopFollow();
+        const pos = this.getCameraCenterWorld();
+        this.levelData.spawn = { x: pos.x, y: pos.y };
+        this.selection = { kind: 'spawn' };
+        this.applyToScene(true);
+        this.refreshInspector();
+        this.releaseFocusToGame();
+    }
+
+    placeGoalHere() {
+        if (this.isTesting) this.setTestingMode(false);
+        this.scene.cameras.main.stopFollow();
+        const pos = this.getCameraCenterWorld();
+        this.levelData.goal = { x: pos.x, y: pos.y };
+        this.selection = { kind: 'goal' };
+        this.applyToScene(false);
+        this.refreshInspector();
+        this.releaseFocusToGame();
     }
 
     openEditorOnBlankMap() {
@@ -255,10 +587,13 @@ export class LevelEditor {
         this.isEditorActive = true;
         this.isMinimized = false;
         if (this.launcherBtn) this.launcherBtn.style.display = 'none';
+        this.topRightBar.style.display = 'flex';
+        this.topRightBar.querySelector('#le-min-btn').textContent = '▾ Réduire';
         this.dock.style.display = 'flex';
-        this.minimizedPill.style.display = 'none';
 
         this.levelData = this.createBlankLevel();
+        this.dock.querySelector('#le-world-w').value = this.levelData.worldWidth;
+        this.dock.querySelector('#le-world-h').value = this.levelData.worldHeight;
         this.selection = null;
         this.setTestingMode(false);
         this.refreshInspector();
@@ -266,6 +601,7 @@ export class LevelEditor {
     }
 
     quitEditor() {
+        this.closeConfirmModal();
         this.isEditorActive = false;
         this.isMinimized = false;
         this.isTesting = false;
@@ -275,8 +611,10 @@ export class LevelEditor {
 
         this.overlayGraphics.clear();
         this.dock.style.display = 'none';
-        this.minimizedPill.style.display = 'none';
-        if (this.launcherBtn) this.launcherBtn.style.display = 'block';
+        this.topRightBar.style.display = 'none';
+        this.timerEl.style.display = 'none';
+        this.resetTestTimer();
+        if (this.launcherBtn) this.launcherBtn.style.display = 'inline-flex';
 
         this.scene.physics.world.isPaused = false;
 
@@ -296,12 +634,13 @@ export class LevelEditor {
 
     toggleMinimize(minimize) {
         this.isMinimized = minimize;
+        const minBtn = this.topRightBar.querySelector('#le-min-btn');
         if (minimize) {
             this.dock.style.display = 'none';
-            this.minimizedPill.style.display = 'block';
+            minBtn.textContent = '▴ Éditeur';
         } else {
-            this.minimizedPill.style.display = 'none';
             this.dock.style.display = 'flex';
+            minBtn.textContent = '▾ Réduire';
         }
         this.releaseFocusToGame();
     }
@@ -310,17 +649,24 @@ export class LevelEditor {
         this.isTesting = testing;
         const btn = this.dock.querySelector('#le-test-btn');
         this.scene.physics.world.isPaused = !testing;
+        this._wasTestingDead = false;
+        this._wasTestingCompleted = false;
 
         if (testing) {
             this.selection = null;
             this.refreshInspector();
-            btn.textContent = '⏸ Stop & Éditer';
-            btn.style.background = '#ea580c';
+            btn.textContent = '⏸ Éditer';
+            btn.classList.add('is-testing');
             this.applyToScene(true);
             this.scene.setupCamera(this.levelData);
+            this.resetTestTimer();
+            this.timerEl.style.display = 'flex';
         } else {
-            btn.textContent = '▶ Tester la map';
-            btn.style.background = '#16a34a';
+            btn.textContent = '▶ Tester';
+            btn.classList.remove('is-testing');
+            this.timerEl.style.display = 'none';
+            this.resetTestTimer();
+            this.scene.cameras.main.stopFollow();
             this.applyToScene(true);
         }
 
@@ -351,29 +697,37 @@ export class LevelEditor {
         this.refreshInspector();
     }
 
+    showIoStatus(message, isError = true) {
+        const statusEl = this.dock.querySelector('#le-io-status');
+        statusEl.textContent = message;
+        statusEl.style.color = isError ? '#fca5a5' : '#6ee7b7';
+        statusEl.style.display = message ? 'block' : 'none';
+    }
+
     bindDockEvents() {
         const $ = (sel) => this.dock.querySelector(sel);
-
-        $('#le-quit-btn').addEventListener('click', () => this.quitEditor());
-        $('#le-min-btn').addEventListener('click', () => this.toggleMinimize(true));
 
         $('#le-test-btn').addEventListener('click', () => {
             this.setTestingMode(!this.isTesting);
         });
 
-        $('#le-clear-btn').addEventListener('click', () => {
-            this.levelData = this.createBlankLevel();
-            this.selection = null;
-            $('#le-world-w').value = 1280;
-            $('#le-world-h').value = 720;
-            $('#le-toggle-goal').textContent = '🌀 Fin : ON';
-            this.setTestingMode(false);
-            this.refreshInspector();
-        });
+        $('#le-spawn-here-btn').addEventListener('click', () => this.placeSpawnHere());
+        $('#le-goal-here-btn').addEventListener('click', () => this.placeGoalHere());
 
-        $('#le-snap-chk').addEventListener('change', (e) => {
-            this.snapSize = e.target.checked ? 10 : 1;
-            this.releaseFocusToGame();
+        $('#le-clear-btn').addEventListener('click', () => {
+            this.openConfirmModal({
+                title: 'Réinitialiser la map ?',
+                desc: 'Tout le niveau actuel sera remplacé par une map vierge.',
+                confirmLabel: 'Remettre à zéro',
+                onConfirm: () => {
+                    this.levelData = this.createBlankLevel();
+                    this.selection = null;
+                    $('#le-world-w').value = this.levelData.worldWidth;
+                    $('#le-world-h').value = this.levelData.worldHeight;
+                    this.setTestingMode(false);
+                    this.refreshInspector();
+                }
+            });
         });
 
         $('#le-world-w').addEventListener('change', (e) => {
@@ -394,28 +748,9 @@ export class LevelEditor {
             });
         });
 
-        $('#le-toggle-goal').addEventListener('click', () => {
-            if (this.isTesting) this.setTestingMode(false);
-            if (this.levelData.goal) {
-                this.levelData.goal = null;
-                if (this.selection?.kind === 'goal') this.selection = null;
-                $('#le-toggle-goal').textContent = '🌀 Fin : OFF';
-            } else {
-                const cam = this.scene.cameras.main;
-                this.levelData.goal = {
-                    x: this.snap(cam.scrollX + cam.width * 0.75),
-                    y: this.snap(cam.scrollY + cam.height * 0.5)
-                };
-                this.selection = { kind: 'goal' };
-                $('#le-toggle-goal').textContent = '🌀 Fin : ON';
-            }
-            this.applyToScene();
-            this.refreshInspector();
-            this.releaseFocusToGame();
-        });
-
+        // X / Y basés sur le centre pour les plateformes
         $('#le-in-x').addEventListener('input', (e) => {
-            const val = Number(e.target.value) || 0;
+            const val = Math.round(Number(e.target.value) || 0);
             if (!this.selection) return;
             if (this.selection.kind === 'spawn') {
                 this.levelData.spawn.x = val;
@@ -424,13 +759,14 @@ export class LevelEditor {
                 this.levelData.goal.x = val;
                 this.applyToScene();
             } else if (this.selection.kind === 'platform') {
-                this.levelData.platforms[this.selection.index].x = val;
+                const p = this.levelData.platforms[this.selection.index];
+                p.x = Math.round(val - p.width / 2);
                 this.applyToScene();
             }
         });
 
         $('#le-in-y').addEventListener('input', (e) => {
-            const val = Number(e.target.value) || 0;
+            const val = Math.round(Number(e.target.value) || 0);
             if (!this.selection) return;
             if (this.selection.kind === 'spawn') {
                 this.levelData.spawn.y = val;
@@ -439,20 +775,28 @@ export class LevelEditor {
                 this.levelData.goal.y = val;
                 this.applyToScene();
             } else if (this.selection.kind === 'platform') {
-                this.levelData.platforms[this.selection.index].y = val;
+                const p = this.levelData.platforms[this.selection.index];
+                p.y = Math.round(val - p.height / 2);
                 this.applyToScene();
             }
         });
 
+        // Redimensionnement depuis l'inspecteur en gardant le centre fixe
         $('#le-in-w').addEventListener('input', (e) => {
             if (this.selection?.kind !== 'platform') return;
-            this.levelData.platforms[this.selection.index].width = Math.max(16, Number(e.target.value) || 16);
+            const p = this.levelData.platforms[this.selection.index];
+            const cx = p.x + p.width / 2;
+            p.width = Math.max(10, Number(e.target.value) || 10);
+            p.x = Math.round(cx - p.width / 2);
             this.applyToScene();
         });
 
         $('#le-in-h').addEventListener('input', (e) => {
             if (this.selection?.kind !== 'platform') return;
-            this.levelData.platforms[this.selection.index].height = Math.max(12, Number(e.target.value) || 12);
+            const p = this.levelData.platforms[this.selection.index];
+            const cy = p.y + p.height / 2;
+            p.height = Math.max(10, Number(e.target.value) || 10);
+            p.y = Math.round(cy - p.height / 2);
             this.applyToScene();
         });
 
@@ -492,6 +836,7 @@ export class LevelEditor {
             this.duplicateSelected();
             this.releaseFocusToGame();
         });
+
         $('#le-del-btn').addEventListener('click', () => {
             this.deleteSelected();
             this.releaseFocusToGame();
@@ -501,21 +846,30 @@ export class LevelEditor {
             const code = `export const LEVEL_CUSTOM = ${JSON.stringify(this.levelData, null, 2)};`;
             const drawer = $('#le-io-drawer');
             const area = $('#le-code-area');
-            drawer.style.display = 'block';
+            drawer.style.display = 'flex';
             area.value = code;
             area.select();
             try {
                 await navigator.clipboard.writeText(code);
-                $('#le-export-btn').textContent = '✅ Copié !';
+                $('#le-export-btn').textContent = '✅ Copié';
+                this.showIoStatus('Code copié dans le presse-papiers.', false);
                 setTimeout(() => { $('#le-export-btn').textContent = '📋 Copier JS'; }, 1600);
             } catch {
-                // Fallback textarea sélectionné
+                this.showIoStatus('Sélectionne le texte et copie manuellement.', false);
             }
         });
 
         $('#le-import-btn').addEventListener('click', () => {
             const drawer = $('#le-io-drawer');
-            drawer.style.display = drawer.style.display === 'none' ? 'block' : 'none';
+            const opening = drawer.style.display === 'none';
+            drawer.style.display = opening ? 'flex' : 'none';
+            if (opening) this.showIoStatus('');
+        });
+
+        $('#le-io-close').addEventListener('click', () => {
+            $('#le-io-drawer').style.display = 'none';
+            this.showIoStatus('');
+            this.releaseFocusToGame();
         });
 
         $('#le-apply-import').addEventListener('click', () => {
@@ -525,41 +879,39 @@ export class LevelEditor {
                 const match = raw.match(/\{[\s\S]*\}/);
                 if (!match) throw new Error('Objet invalide');
                 const parsed = new Function(`return (${match[0]});`)();
-                if (parsed && Array.isArray(parsed.platforms)) {
-                    parsed.platforms = parsed.platforms.map((p) => ({ ...p, z: Number(p.z) || 0 }));
-                    this.levelData = parsed;
-                    this.selection = null;
-                    this.sortPlatformsByZ();
-                    $('#le-world-w').value = parsed.worldWidth || 1280;
-                    $('#le-world-h').value = parsed.worldHeight || 720;
-                    $('#le-toggle-goal').textContent = parsed.goal ? '🌀 Fin : ON' : '🌀 Fin : OFF';
-                    this.setTestingMode(false);
-                    this.refreshInspector();
+                if (!parsed || !Array.isArray(parsed.platforms)) {
+                    throw new Error('Tableau platforms manquant');
                 }
+                parsed.platforms = parsed.platforms.map((p) => ({ ...p, z: Number(p.z) || 0 }));
+                this.levelData = parsed;
+                this.selection = null;
+                this.sortPlatformsByZ();
+                $('#le-world-w').value = parsed.worldWidth || 1280;
+                $('#le-world-h').value = parsed.worldHeight || 720;
+                this.showIoStatus('Niveau chargé.', false);
+                this.setTestingMode(false);
+                this.refreshInspector();
             } catch (err) {
-                alert('Format invalide : ' + err.message);
+                this.showIoStatus(`Format invalide : ${err.message}`, true);
             }
         });
     }
 
-    snap(v) {
-        return Math.round(v / this.snapSize) * this.snapSize;
-    }
-
     addPlatform(type) {
-        const cam = this.scene.cameras.main;
-        const cx = this.snap(cam.scrollX + cam.width * 0.5 - 80);
-        const cy = this.snap(cam.scrollY + cam.height * 0.5 - 20);
-
+        const center = this.getCameraCenterWorld();
         const presets = {
-            block: { x: cx, y: cy, width: 180, height: 30, type: 'block', angle: 0, z: 0 },
-            spikes: { x: cx, y: cy, width: 120, height: 30, type: 'spikes', angle: 0, z: 0 },
-            trampoline: { x: cx, y: cy, width: 180, height: 30, type: 'trampoline', bounceForce: -1050, angle: 0, z: 0 },
-            ice: { x: cx, y: cy, width: 180, height: 30, type: 'ice', angle: 0, z: 0 },
-            chocolate: { x: cx, y: cy, width: 180, height: 30, type: 'chocolate', angle: 0, z: 0 }
+            block: { width: 180, height: 30, type: 'block', angle: 0, z: 0 },
+            spikes: { width: 120, height: 30, type: 'spikes', angle: 0, z: 0 },
+            trampoline: { width: 180, height: 30, type: 'trampoline', bounceForce: -1050, angle: 0, z: 0 },
+            ice: { width: 180, height: 30, type: 'ice', angle: 0, z: 0 },
+            chocolate: { width: 180, height: 30, type: 'chocolate', angle: 0, z: 0 }
         };
 
-        this.levelData.platforms.push(presets[type] || presets.block);
+        const preset = presets[type] || presets.block;
+        const x = Math.round(center.x - preset.width * 0.5);
+        const y = Math.round(center.y - preset.height * 0.5);
+
+        this.levelData.platforms.push({ x, y, ...preset });
         this.selection = { kind: 'platform', index: this.levelData.platforms.length - 1 };
         this.sortPlatformsByZ();
         this.applyToScene();
@@ -569,7 +921,7 @@ export class LevelEditor {
     duplicateSelected() {
         if (this.selection?.kind !== 'platform') return;
         const src = this.levelData.platforms[this.selection.index];
-        this.levelData.platforms.push({ ...src, x: src.x + 24, y: src.y - 24, z: src.z || 0 });
+        this.levelData.platforms.push({ ...src, x: src.x + 20, y: src.y - 20, z: src.z || 0 });
         this.selection = { kind: 'platform', index: this.levelData.platforms.length - 1 };
         this.sortPlatformsByZ();
         this.applyToScene();
@@ -577,11 +929,18 @@ export class LevelEditor {
     }
 
     deleteSelected() {
-        if (this.selection?.kind !== 'platform') return;
-        this.levelData.platforms.splice(this.selection.index, 1);
-        this.selection = null;
-        this.applyToScene();
-        this.refreshInspector();
+        if (!this.selection) return;
+        if (this.selection.kind === 'platform') {
+            this.levelData.platforms.splice(this.selection.index, 1);
+            this.selection = null;
+            this.applyToScene();
+            this.refreshInspector();
+        } else if (this.selection.kind === 'goal') {
+            this.levelData.goal = null;
+            this.selection = null;
+            this.applyToScene();
+            this.refreshInspector();
+        }
     }
 
     worldToLocal(wx, wy, p) {
@@ -660,7 +1019,7 @@ export class LevelEditor {
         this.scene.input.mouse.disableContextMenu();
 
         this.onPointerDown = (pointer) => {
-            if (!this.isEditorActive || this.isTesting) return;
+            if (!this.isEditorActive || this.isTesting || this.isConfirmOpen) return;
 
             this.releaseFocusToGame();
 
@@ -696,8 +1055,10 @@ export class LevelEditor {
                 this.selection = { kind: 'spawn' };
                 this.dragState = {
                     mode: 'move-spawn',
-                    offsetX: worldPt.x - this.levelData.spawn.x,
-                    offsetY: worldPt.y - this.levelData.spawn.y
+                    startWorldX: worldPt.x,
+                    startWorldY: worldPt.y,
+                    origX: this.levelData.spawn.x,
+                    origY: this.levelData.spawn.y
                 };
                 this.refreshInspector();
                 return;
@@ -707,8 +1068,10 @@ export class LevelEditor {
                 this.selection = { kind: 'goal' };
                 this.dragState = {
                     mode: 'move-goal',
-                    offsetX: worldPt.x - this.levelData.goal.x,
-                    offsetY: worldPt.y - this.levelData.goal.y
+                    startWorldX: worldPt.x,
+                    startWorldY: worldPt.y,
+                    origX: this.levelData.goal.x,
+                    origY: this.levelData.goal.y
                 };
                 this.refreshInspector();
                 return;
@@ -720,8 +1083,10 @@ export class LevelEditor {
                 const p = this.levelData.platforms[idx];
                 this.dragState = {
                     mode: 'move-platform',
-                    offsetX: worldPt.x - p.x,
-                    offsetY: worldPt.y - p.y
+                    startWorldX: worldPt.x,
+                    startWorldY: worldPt.y,
+                    origCx: p.x + p.width / 2,
+                    origCy: p.y + p.height / 2
                 };
             } else {
                 this.selection = null;
@@ -731,7 +1096,7 @@ export class LevelEditor {
         };
 
         this.onPointerMove = (pointer) => {
-            if (!this.isEditorActive || this.isTesting) return;
+            if (!this.isEditorActive || this.isTesting || this.isConfirmOpen) return;
 
             if (this.panState) {
                 const cam = this.scene.cameras.main;
@@ -753,16 +1118,26 @@ export class LevelEditor {
             const worldPt = this.scene.cameras.main.getWorldPoint(pointer.x, pointer.y);
 
             if (this.dragState.mode === 'move-spawn') {
-                this.levelData.spawn.x = this.snap(worldPt.x - this.dragState.offsetX);
-                this.levelData.spawn.y = this.snap(worldPt.y - this.dragState.offsetY);
+                const dx = this.snap(worldPt.x - this.dragState.startWorldX);
+                const dy = this.snap(worldPt.y - this.dragState.startWorldY);
+                const nx = this.dragState.origX + dx;
+                const ny = this.dragState.origY + dy;
+                if (nx === this.levelData.spawn.x && ny === this.levelData.spawn.y) return;
+                this.levelData.spawn.x = nx;
+                this.levelData.spawn.y = ny;
                 this.applyToScene(true);
                 this.refreshInspector();
                 return;
             }
 
             if (this.dragState.mode === 'move-goal' && this.levelData.goal) {
-                this.levelData.goal.x = this.snap(worldPt.x - this.dragState.offsetX);
-                this.levelData.goal.y = this.snap(worldPt.y - this.dragState.offsetY);
+                const dx = this.snap(worldPt.x - this.dragState.startWorldX);
+                const dy = this.snap(worldPt.y - this.dragState.startWorldY);
+                const nx = this.dragState.origX + dx;
+                const ny = this.dragState.origY + dy;
+                if (nx === this.levelData.goal.x && ny === this.levelData.goal.y) return;
+                this.levelData.goal.x = nx;
+                this.levelData.goal.y = ny;
                 this.applyToScene(false);
                 this.refreshInspector();
                 return;
@@ -773,8 +1148,13 @@ export class LevelEditor {
             if (!p) return;
 
             if (this.dragState.mode === 'move-platform') {
-                p.x = this.snap(worldPt.x - this.dragState.offsetX);
-                p.y = this.snap(worldPt.y - this.dragState.offsetY);
+                const dx = this.snap(worldPt.x - this.dragState.startWorldX);
+                const dy = this.snap(worldPt.y - this.dragState.startWorldY);
+                const nx = Math.round((this.dragState.origCx + dx) - p.width / 2);
+                const ny = Math.round((this.dragState.origCy + dy) - p.height / 2);
+                if (nx === p.x && ny === p.y) return;
+                p.x = nx;
+                p.y = ny;
             } else if (this.dragState.mode === 'resize') {
                 const o = this.dragState.orig;
                 const h = this.dragState.handle;
@@ -789,27 +1169,32 @@ export class LevelEditor {
                 let shiftLocalY = 0;
 
                 if (h.includes('e')) {
-                    newW = Math.max(16, o.width + dx);
+                    newW = Math.max(10, o.width + dx);
                     shiftLocalX = (newW - o.width) / 2;
                 }
                 if (h.includes('w')) {
-                    newW = Math.max(16, o.width - dx);
+                    newW = Math.max(10, o.width - dx);
                     shiftLocalX = -(newW - o.width) / 2;
                 }
                 if (h.includes('s')) {
-                    newH = Math.max(12, o.height + dy);
+                    newH = Math.max(10, o.height + dy);
                     shiftLocalY = (newH - o.height) / 2;
                 }
                 if (h.includes('n')) {
-                    newH = Math.max(12, o.height - dy);
+                    newH = Math.max(10, o.height - dy);
                     shiftLocalY = -(newH - o.height) / 2;
                 }
 
                 const newCenter = this.localToWorld(shiftLocalX, shiftLocalY, o);
+                const newX = Math.round(newCenter.x - newW / 2);
+                const newY = Math.round(newCenter.y - newH / 2);
+
+                if (newW === p.width && newH === p.height && newX === p.x && newY === p.y) return;
+
                 p.width = newW;
                 p.height = newH;
-                p.x = Math.round(newCenter.x - newW / 2);
-                p.y = Math.round(newCenter.y - newH / 2);
+                p.x = newX;
+                p.y = newY;
             }
 
             this.applyToScene();
@@ -822,7 +1207,7 @@ export class LevelEditor {
         };
 
         this.onWheel = (pointer, gameObjects, deltaX, deltaY) => {
-            if (!this.isEditorActive || this.isTesting) return;
+            if (!this.isEditorActive || this.isTesting || this.isConfirmOpen) return;
 
             const worldPt = this.scene.cameras.main.getWorldPoint(pointer.x, pointer.y);
             const hoveredIdx = this.findPlatformAt(worldPt.x, worldPt.y);
@@ -844,8 +1229,15 @@ export class LevelEditor {
         };
 
         this.onKeyDown = (e) => {
-            if (!this.isEditorActive || this.isTesting) return;
+            if (!this.isEditorActive || this.isConfirmOpen) return;
             if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
+
+            if (this.isTesting) {
+                if (e.key === 'r' || e.key === 'R') {
+                    this.resetTestTimer();
+                }
+                return;
+            }
 
             if (e.key === 'Delete' || e.key === 'Backspace') {
                 this.deleteSelected();
@@ -900,21 +1292,22 @@ export class LevelEditor {
 
     refreshInspector() {
         const $ = (sel) => this.dock.querySelector(sel);
-        const noSel = $('#le-no-sel');
-        const controls = $('#le-sel-controls');
+        const inspector = $('#le-inspector');
         const platOnly = $('#le-plat-only');
+        const dupBtn = $('#le-dup-btn');
+        const delBtn = $('#le-del-btn');
 
         if (!this.selection) {
-            noSel.style.display = 'inline';
-            controls.style.display = 'none';
+            inspector.style.display = 'none';
             return;
         }
 
-        noSel.style.display = 'none';
-        controls.style.display = 'flex';
+        inspector.style.display = 'flex';
 
         if (this.selection.kind === 'spawn') {
             platOnly.style.display = 'none';
+            dupBtn.style.display = 'none';
+            delBtn.style.display = 'none';
             $('#le-sel-label').textContent = '🚩 SPAWN';
             $('#le-in-x').value = this.levelData.spawn.x;
             $('#le-in-y').value = this.levelData.spawn.y;
@@ -923,6 +1316,8 @@ export class LevelEditor {
 
         if (this.selection.kind === 'goal' && this.levelData.goal) {
             platOnly.style.display = 'none';
+            dupBtn.style.display = 'none';
+            delBtn.style.display = 'inline-flex';
             $('#le-sel-label').textContent = '🌀 FIN';
             $('#le-in-x').value = this.levelData.goal.x;
             $('#le-in-y').value = this.levelData.goal.y;
@@ -937,15 +1332,17 @@ export class LevelEditor {
         }
 
         platOnly.style.display = 'flex';
+        dupBtn.style.display = 'inline-flex';
+        delBtn.style.display = 'inline-flex';
         $('#le-sel-label').textContent = p.type.toUpperCase();
-        $('#le-in-x').value = p.x;
-        $('#le-in-y').value = p.y;
+        $('#le-in-x').value = Math.round(p.x + p.width / 2);
+        $('#le-in-y').value = Math.round(p.y + p.height / 2);
         $('#le-in-w').value = p.width;
         $('#le-in-h').value = p.height;
         $('#le-in-angle').value = p.angle || 0;
         $('#le-in-z').value = p.z || 0;
 
-        $('#le-bounce-wrap').style.display = p.type === 'trampoline' ? 'flex' : 'none';
+        $('#le-bounce-wrap').style.display = p.type === 'trampoline' ? 'inline-flex' : 'none';
         if (p.type === 'trampoline') {
             const absForce = Math.abs(p.bounceForce || 1050);
             $('#le-in-bounce').value = absForce;
@@ -959,9 +1356,30 @@ export class LevelEditor {
         }
     }
 
-    update() {
+    update(deltaMs) {
         this.overlayGraphics.clear();
-        if (!this.isEditorActive || this.isTesting) return;
+        if (!this.isEditorActive) return;
+
+        if (this.isTesting) {
+            const dt = Math.min(Math.max(Number.isFinite(deltaMs) ? deltaMs : (this.scene.game?.loop?.delta || 0), 0), 50);
+            const isDead = Boolean(this.scene.isDead);
+            const isCompleted = Boolean(this.scene.levelCompleted);
+            const fellOut = Boolean(this.scene.player && this.scene.player.y > this.levelData.worldHeight + 90);
+            const touchReset = Boolean(this.scene.hud?.touchInput?.respawnJustPressed);
+
+            if ((this._wasTestingDead && !isDead) || (this._wasTestingCompleted && !isCompleted) || fellOut || touchReset) {
+                this.resetTestTimer();
+            } else if (isCompleted) {
+                this.testTimerFrozen = true;
+            } else if (!isDead && !this.testTimerFrozen && !this.scene.physics.world.isPaused) {
+                this.testRunMs += dt;
+            }
+
+            this._wasTestingDead = isDead;
+            this._wasTestingCompleted = isCompleted;
+            this._renderTimer(isCompleted);
+            return;
+        }
 
         if (this.levelData.spawn) {
             const { x, y } = this.levelData.spawn;
@@ -1000,6 +1418,12 @@ export class LevelEditor {
         this.overlayGraphics.closePath();
         this.overlayGraphics.strokePath();
 
+        // Point de repère au centre de l'objet
+        const cx = p.x + p.width / 2;
+        const cy = p.y + p.height / 2;
+        this.overlayGraphics.fillStyle(0xfbbf24, 0.95);
+        this.overlayGraphics.fillCircle(cx, cy, 3);
+
         this.getLocalHandles(p).forEach((h) => {
             const wp = this.localToWorld(h.lx, h.ly, p);
             this.overlayGraphics.fillStyle(0xffffff, 1);
@@ -1016,8 +1440,11 @@ export class LevelEditor {
         this.scene.input.off('wheel', this.onWheel);
         window.removeEventListener('keydown', this.onKeyDown, { capture: true });
         if (this.overlayGraphics) this.overlayGraphics.destroy();
+        if (this.styleEl?.parentNode) this.styleEl.parentNode.removeChild(this.styleEl);
         if (this.launcherBtn?.parentNode) this.launcherBtn.parentNode.removeChild(this.launcherBtn);
+        if (this.topRightBar?.parentNode) this.topRightBar.parentNode.removeChild(this.topRightBar);
+        if (this.timerEl?.parentNode) this.timerEl.parentNode.removeChild(this.timerEl);
         if (this.dock?.parentNode) this.dock.parentNode.removeChild(this.dock);
-        if (this.minimizedPill?.parentNode) this.minimizedPill.parentNode.removeChild(this.minimizedPill);
+        if (this.confirmModal?.parentNode) this.confirmModal.parentNode.removeChild(this.confirmModal);
     }
 }

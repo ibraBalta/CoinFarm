@@ -11,14 +11,16 @@ export const DEFAULT_ELEVATOR_ZONE = {
 export function createLevelWithHub(stageConfig) {
     const hubWidth = stageConfig.hubWidth ?? HUB_WIDTH;
     const hubHeight = stageConfig.hubHeight ?? HUB_HEIGHT;
+    const hasStage = stageConfig.hasStage !== false && (stageConfig.worldWidth ?? 0) > 0;
+    const stageWorldWidth = hasStage ? stageConfig.worldWidth : 0;
     const worldHeight = Math.max(hubHeight, stageConfig.worldHeight ?? HUB_HEIGHT);
-    const totalWorldWidth = hubWidth + stageConfig.worldWidth;
+    const totalWorldWidth = hubWidth + stageWorldWidth;
 
-    const entryX = hubWidth;
-    const respawn = { x: hubWidth - 80, y: 580 };
-    const hubSpawn = { x: 1120, y: 580 };
+    const entryX = hasStage ? hubWidth : null;
+    const hubSpawn = stageConfig.hubSpawn ?? (hasStage ? { x: 1120, y: 580 } : { x: 640, y: 580 });
+    const respawn = hasStage ? { x: hubWidth - 80, y: 580 } : { ...hubSpawn };
     const elevatorZone = { ...DEFAULT_ELEVATOR_ZONE };
-    const recordScreenPos = { x: 1066, y: 580 };
+    const recordScreenPos = hasStage ? { x: 1066, y: 580 } : null;
 
     const levelUpgrades = stageConfig.upgrades || [];
     const globalUpgrades = stageConfig.globalUpgrades || [];
@@ -34,7 +36,7 @@ export function createLevelWithHub(stageConfig) {
     const blockY = 334;
 
     const zoneLeft = elevatorZone.x + elevatorZone.width * 0.5 + 36;
-    const zoneRight = recordScreenPos.x - 124 - 30;
+    const zoneRight = (recordScreenPos ? recordScreenPos.x - 124 : hubWidth - 60) - 30;
     const zoneCenterX = Math.round((zoneLeft + zoneRight) * 0.5);
     const maxSpan = zoneRight - zoneLeft - blockW;
     const preferredSpacing = count <= 3 ? 212 : 186;
@@ -56,14 +58,16 @@ export function createLevelWithHub(stageConfig) {
         z: 1
     }));
 
-    const stagePlatforms = (stageConfig.platforms || []).map((p) => ({
-        ...p,
-        x: hubWidth + p.x,
-        width: p.type === 'spikes' && p.x === 0 ? Math.min(p.width, stageConfig.worldWidth - 28) : p.width,
-        z: p.z ?? 1
-    }));
+    const stagePlatforms = hasStage
+        ? (stageConfig.platforms || []).map((p) => ({
+            ...p,
+            x: hubWidth + p.x,
+            width: p.type === 'spikes' && p.x === 0 ? Math.min(p.width, stageWorldWidth - 28) : p.width,
+            z: p.z ?? 1
+        }))
+        : [];
 
-    const extraHubWalls = worldHeight > hubHeight
+    const extraHubWalls = hasStage && worldHeight > hubHeight
         ? [
             { x: hubWidth - 14, y: hubHeight, width: 28, height: worldHeight - hubHeight, type: 'block', angle: 0, z: 1 }
         ]
@@ -73,14 +77,52 @@ export function createLevelWithHub(stageConfig) {
     const topOffsetY = -2;
     const rightOffsetX = 2;
 
+    const rightBoundaries = hasStage
+        ? [
+            // Mur séparateur Hub / Stage jusqu'au toit extérieur
+            {
+                x: hubWidth - 14,
+                y: -borderThickness + topOffsetY,
+                width: 28,
+                height: 438 + borderThickness - topOffsetY,
+                type: 'block',
+                angle: 0,
+                z: 1
+            },
+            ...extraHubWalls,
+            // Mur droit extérieur en glace décalé de 2px à droite
+            {
+                x: totalWorldWidth + rightOffsetX,
+                y: -borderThickness + topOffsetY,
+                width: borderThickness,
+                height: worldHeight + borderThickness - topOffsetY,
+                type: 'ice',
+                angle: 0,
+                z: 1
+            }
+        ]
+        : [
+            // Mur droit plein pour hub vide sans map level (symétrique au mur gauche)
+            {
+                x: hubWidth - 28,
+                y: -borderThickness + topOffsetY,
+                width: 28 + borderThickness + rightOffsetX,
+                height: 580 + borderThickness - topOffsetY,
+                type: 'block',
+                angle: 0,
+                z: 1
+            }
+        ];
+
     return {
         id: stageConfig.id,
         name: stageConfig.name,
+        isBonus: Boolean(stageConfig.isBonus),
         worldWidth: totalWorldWidth,
         worldHeight,
         theme: stageConfig.theme,
         spawn: hubSpawn,
-        goal: stageConfig.goal
+        goal: hasStage && stageConfig.goal
             ? {
                 x: hubWidth + stageConfig.goal.x,
                 y: stageConfig.goal.y
@@ -94,6 +136,8 @@ export function createLevelWithHub(stageConfig) {
             spawn: hubSpawn,
             elevatorZone,
             recordScreen: recordScreenPos,
+            hasStage,
+            isBonus: Boolean(stageConfig.isBonus),
             hasGlobalUpgrades: globalUpgrades.length > 0
         },
         platforms: [
@@ -122,29 +166,7 @@ export function createLevelWithHub(stageConfig) {
                 z: 1
             },
 
-            // Mur séparateur Hub / Stage jusqu'au toit extérieur
-            {
-                x: hubWidth - 14,
-                y: -borderThickness + topOffsetY,
-                width: 28,
-                height: 438 + borderThickness - topOffsetY,
-                type: 'block',
-                angle: 0,
-                z: 1
-            },
-
-            ...extraHubWalls,
-
-            // Mur droit extérieur en glace décalé de 2px à droite
-            {
-                x: totalWorldWidth + rightOffsetX,
-                y: -borderThickness + topOffsetY,
-                width: borderThickness,
-                height: worldHeight + borderThickness - topOffsetY,
-                type: 'ice',
-                angle: 0,
-                z: 1
-            },
+            ...rightBoundaries,
 
             // Upgrades générés automatiquement dans le Hub
             ...upgradePlatforms,

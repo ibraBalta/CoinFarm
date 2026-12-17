@@ -1,6 +1,10 @@
 import { UpgradeBlock } from '../entities/UpgradeBlock.js';
 import { RecordScreen } from '../ui/RecordScreen.js';
-import { MAX_AVAILABLE_LEVEL } from '../managers/ProgressManager.js';
+import {
+    getFloorOrder,
+    getMaxFloorOrder,
+    formatFloorLabel
+} from '../managers/ProgressManager.js';
 
 const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 3));
 
@@ -153,6 +157,7 @@ export class LevelBuilder {
         if (!hub) return;
 
         const floorId = level.id || 1;
+        const floorOrder = getFloorOrder(floorId);
         const hubHeight = hub.height || 720;
         const elev = hub.elevatorZone;
         const elevW = elev.width;
@@ -162,8 +167,8 @@ export class LevelBuilder {
 
         // Gaine verticale de l'ascenseur limitée à la hauteur fixe du hub (720px)
         const shaftG = s.add.graphics();
-        const shaftTop = floorId < MAX_AVAILABLE_LEVEL ? -40 : elevTopY - 24;
-        const shaftBottom = floorId > 1 ? hubHeight + 40 : elev.y;
+        const shaftTop = floorOrder < getMaxFloorOrder() ? -40 : elevTopY - 24;
+        const shaftBottom = floorOrder > 1 ? hubHeight + 40 : elev.y;
 
         shaftG.fillStyle(0x020617, 0.55).fillRect(elevLeft + 6, shaftTop, elevW - 12, shaftBottom - shaftTop);
         shaftG.lineStyle(2, 0x334155, 0.85)
@@ -188,8 +193,8 @@ export class LevelBuilder {
         cabinBg.fillStyle(0xfef08a, 0.08).fillRoundedRect(-elevW * 0.5 + 6, -elevH + 22, elevW - 12, elevH - 28, 6);
         cabinBg.lineStyle(2.4, 0xfbbf24, 0.95).strokeRoundedRect(-elevW * 0.5, -elevH, elevW, elevH, 10);
 
-        cabinBg.fillStyle(0x1e293b, 1).fillRoundedRect(-28, -elevH + 5, 56, 16, 4);
-        const floorDisplay = s.add.text(0, -elevH + 13, `FLOOR ${floorId}`, {
+        cabinBg.fillStyle(0x1e293b, 1).fillRoundedRect(-36, -elevH + 5, 72, 16, 4);
+        const floorDisplay = s.add.text(0, -elevH + 13, formatFloorLabel(floorId), {
             fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
             fontSize: '10px',
             fontWeight: '900',
@@ -206,10 +211,10 @@ export class LevelBuilder {
         const span = 4000;
         const halfW = elevW * 0.5;
         shaftMask.fillStyle(0x1e293b, 1);
-        shaftMask.fillRect(-span, -span, span * 2, span - elevH); // Haut
-        shaftMask.fillRect(-span, 0, span * 2, span); // Bas
-        shaftMask.fillRect(-span, -elevH, span - halfW, elevH); // Gauche
-        shaftMask.fillRect(halfW, -elevH, span, elevH); // Droite
+        shaftMask.fillRect(-span, -span, span * 2, span - elevH);
+        shaftMask.fillRect(-span, 0, span * 2, span);
+        shaftMask.fillRect(-span, -elevH, span - halfW, elevH);
+        shaftMask.fillRect(halfW, -elevH, span, elevH);
         shaftMask.lineStyle(4, 0x0f172a, 1).strokeRoundedRect(-halfW - 2, -elevH - 2, elevW + 4, elevH + 4, 12);
         shaftMask.setAlpha(startDoorsClosed ? 1 : 0);
         shaftMask.setVisible(startDoorsClosed);
@@ -251,32 +256,36 @@ export class LevelBuilder {
             isClosed: startDoorsClosed
         };
 
-        // Écran de record du hub
-        s.recordScreen = new RecordScreen(s, hub.recordScreen.x, hub.recordScreen.y, floorId);
-        s.recordScreen.updateData(
-            progress.getBestTimeMs(floorId),
-            progress.getCloneGoldPerRun(floorId),
-            progress.getGoldPerRun(floorId)
-        );
+        // Écran de record uniquement si le niveau possède une map jouable
+        if (hub.hasStage !== false && hub.recordScreen) {
+            s.recordScreen = new RecordScreen(s, hub.recordScreen.x, hub.recordScreen.y, floorId);
+            s.recordScreen.updateData(
+                progress.getBestTimeMs(floorId),
+                progress.getCloneGoldPerRun(floorId),
+                progress.getGoldPerRun(floorId)
+            );
+        }
 
-        // Portail d'entrée vers le stage
-        const gateTopY = 438;
-        const gateBottomY = 580;
-        const gateHeight = gateBottomY - gateTopY;
+        // Portail d'entrée vers le stage uniquement si le niveau possède une map
+        if (hub.hasStage !== false && hub.entryX != null) {
+            const gateTopY = 438;
+            const gateBottomY = 580;
+            const gateHeight = gateBottomY - gateTopY;
 
-        const gateBeam = s.add.graphics();
-        gateBeam.fillStyle(0x34d399, 0.16).fillRect(hub.entryX - 8, gateTopY, 16, gateHeight);
-        gateBeam.fillStyle(0x6ee7b7, 0.55).fillRect(hub.entryX - 1.5, gateTopY, 3, gateHeight);
-        s.campaignForegroundContainer.add(gateBeam);
+            const gateBeam = s.add.graphics();
+            gateBeam.fillStyle(0x34d399, 0.16).fillRect(hub.entryX - 8, gateTopY, 16, gateHeight);
+            gateBeam.fillStyle(0x6ee7b7, 0.55).fillRect(hub.entryX - 1.5, gateTopY, 3, gateHeight);
+            s.campaignForegroundContainer.add(gateBeam);
 
-        s.tweens.add({
-            targets: gateBeam,
-            alpha: 0.45,
-            duration: 750,
-            yoyo: true,
-            repeat: -1,
-            ease: 'Sine.easeInOut'
-        });
+            s.tweens.add({
+                targets: gateBeam,
+                alpha: 0.45,
+                duration: 750,
+                yoyo: true,
+                repeat: -1,
+                ease: 'Sine.easeInOut'
+            });
+        }
     }
 
     setElevatorDoorsClosed(closed, durationMs = 220, onComplete = null) {
