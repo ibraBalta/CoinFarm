@@ -19,7 +19,7 @@ export const MAX_AVAILABLE_LEVEL = 15;
 export const FIRST_CLEAR_BONUSES = {
     1: 20*3,
     2: 640*2,
-    3: 10240,
+    3: 10240*2,
     4: 163840,
     5: 352256,
     6: 757350,
