@@ -24,10 +24,13 @@ const BLOCK_THEME = {
 export const LEVEL_UPGRADE_CONFIGS = {
     1: {
         maxLevel: 10,
+        maxLevelByUpgrade: {
+            clone_count: 2
+        },
         minCost: 2,
-        maxCost: 60,
+        maxCost: 20,
         goldMin: 2,
-        goldMax: 20,
+        goldMax: 60,
         goldCurveExp: 1,
         clonesBase: 0,
         clonesStep: 1,
@@ -37,12 +40,12 @@ export const LEVEL_UPGRADE_CONFIGS = {
     2: {
         maxLevel: 10,
         maxLevelByUpgrade: {
-            clone_count: 20
+            clone_count: 4
         },
-        minCost: 60,
-        maxCost: 1800,
-        goldMin: 20,
-        goldMax: 360,
+        minCost: 40,
+        maxCost: 640,
+        goldMin: 60,
+        goldMax: 550,
         goldCurveExp: 1,
         clonesBase: 0,
         clonesStep: 1,
@@ -52,12 +55,12 @@ export const LEVEL_UPGRADE_CONFIGS = {
     3: {
         maxLevel: 10,
         maxLevelByUpgrade: {
-            clone_count: 20
+            clone_count: 8
         },
-        minCost: 1800,
-        maxCost: 54000,
-        goldMin: 360,
-        goldMax: 7250,
+        minCost: 640,
+        maxCost: 10240,
+        goldMin: 550,
+        goldMax: 3650,
         goldCurveExp: 1,
         clonesBase: 0,
         clonesStep: 1,
@@ -67,12 +70,12 @@ export const LEVEL_UPGRADE_CONFIGS = {
     4: {
         maxLevel: 10,
         maxLevelByUpgrade: {
-            clone_count: 20
+            clone_count: 14
         },
-        minCost: 54000,
-        maxCost: 1620000,
-        goldMin: 7250,
-        goldMax: 430000,
+        minCost: 10240,
+        maxCost: 163840,
+        goldMin: 3650,
+        goldMax: 5400,
         goldCurveExp: 1,
         clonesBase: 0,
         clonesStep: 1,
@@ -84,10 +87,160 @@ export const LEVEL_UPGRADE_CONFIGS = {
         maxLevelByUpgrade: {
             clone_count: 20
         },
-        minCost: 1620000,
-        maxCost: 48600000,
-        goldMin: 430000,
-        goldMax: 12500000,
+        minCost: 163840,
+        maxCost: 352256,
+        goldMin: 5400,
+        goldMax: 12000,
+        goldCurveExp: 1,
+        clonesBase: 0,
+        clonesStep: 1,
+        cloneMultMin: 0.1,
+        cloneMultStep: 0.1
+    },
+    6: {
+        maxLevel: 10,
+        maxLevelByUpgrade: {
+            clone_count: 20
+        },
+        minCost: 352256,
+        maxCost: 757350,
+        goldMin: 12000,
+        goldMax: 16000,
+        goldCurveExp: 1,
+        clonesBase: 0,
+        clonesStep: 1,
+        cloneMultMin: 0.1,
+        cloneMultStep: 0.1
+    },
+    7: {
+        maxLevel: 10,
+        maxLevelByUpgrade: {
+            clone_count: 20
+        },
+        minCost: 757350,
+        maxCost: 1628303,
+        goldMin: 16000,
+        goldMax: 36000,
+        goldCurveExp: 1,
+        clonesBase: 0,
+        clonesStep: 1,
+        cloneMultMin: 0.1,
+        cloneMultStep: 0.1
+    },
+    8: {
+        maxLevel: 10,
+        maxLevelByUpgrade: {
+            clone_count: 20
+        },
+        minCost: 1628303,
+        maxCost: 3500852,
+        goldMin: 36000,
+        goldMax: 77000,
+        goldCurveExp: 1,
+        clonesBase: 0,
+        clonesStep: 1,
+        cloneMultMin: 0.1,
+        cloneMultStep: 0.1
+    },
+    9: {
+        maxLevel: 10,
+        maxLevelByUpgrade: {
+            clone_count: 20
+        },
+        minCost: 3500852,
+        maxCost: 7526832,
+        goldMin: 77000,
+        goldMax: 170000,
+        goldCurveExp: 1,
+        clonesBase: 0,
+        clonesStep: 1,
+        cloneMultMin: 0.1,
+        cloneMultStep: 0.1
+    },
+    10: {
+        maxLevel: 10,
+        maxLevelByUpgrade: {
+            clone_count: 20
+        },
+        minCost: 7526832,
+        maxCost: 16182689,
+        goldMin: 170000,
+        goldMax: 350000,
+        goldCurveExp: 1,
+        clonesBase: 0,
+        clonesStep: 1,
+        cloneMultMin: 0.1,
+        cloneMultStep: 0.1
+    },
+    11: {
+        maxLevel: 10,
+        maxLevelByUpgrade: {
+            clone_count: 20
+        },
+        minCost: 16182689,
+        maxCost: 34792782,
+        goldMin: 350000,
+        goldMax: 770000,
+        goldCurveExp: 1,
+        clonesBase: 0,
+        clonesStep: 1,
+        cloneMultMin: 0.1,
+        cloneMultStep: 0.1
+    },
+    12: {
+        maxLevel: 10,
+        maxLevelByUpgrade: {
+            clone_count: 20
+        },
+        minCost: 34792782,
+        maxCost: 74804482,
+        goldMin: 770000,
+        goldMax: 1600000,
+        goldCurveExp: 1,
+        clonesBase: 0,
+        clonesStep: 1,
+        cloneMultMin: 0.1,
+        cloneMultStep: 0.1
+    },
+    13: {
+        maxLevel: 10,
+        maxLevelByUpgrade: {
+            clone_count: 20
+        },
+        minCost: 74804482,
+        maxCost: 160829636,
+        goldMin: 1600000,
+        goldMax: 3600000,
+        goldCurveExp: 1,
+        clonesBase: 0,
+        clonesStep: 1,
+        cloneMultMin: 0.1,
+        cloneMultStep: 0.1
+    },
+    14: {
+        maxLevel: 10,
+        maxLevelByUpgrade: {
+            clone_count: 20
+        },
+        minCost: 160829636,
+        maxCost: 345783717,
+        goldMin: 3600000,
+        goldMax: 7600000,
+        goldCurveExp: 1,
+        clonesBase: 0,
+        clonesStep: 1,
+        cloneMultMin: 0.1,
+        cloneMultStep: 0.1
+    },
+    15: {
+        maxLevel: 10,
+        maxLevelByUpgrade: {
+            clone_count: 20
+        },
+        minCost: 345783717,
+        maxCost: 743434992,
+        goldMin: 7600000,
+        goldMax: 16000000,
         goldCurveExp: 1,
         clonesBase: 0,
         clonesStep: 1,
@@ -113,19 +266,29 @@ export function getLevelUpgradeConfig(levelId = 1) {
     return LEVEL_UPGRADE_CONFIGS[id] || LEVEL_UPGRADE_CONFIGS.default;
 }
 
+function rawGoldAtStep(step, maxLv, cfg) {
+    if (step <= 0) return cfg.goldMin;
+    if (Number.isFinite(maxLv) && cfg.goldMax !== null && cfg.goldMax !== undefined) {
+        if (step >= maxLv) return cfg.goldMax;
+        const t = Math.pow(step / maxLv, cfg.goldCurveExp ?? 1);
+        return Math.round(cfg.goldMin * Math.pow(cfg.goldMax / cfg.goldMin, t));
+    }
+    return (cfg.goldMin ?? 1) + step;
+}
+
 export function getGoldPerRunValue(level, levelId = 1) {
     const cfg = getLevelUpgradeConfig(levelId);
     const maxLv = getUpgradeMaxLevel('gold_per_run', levelId);
-    const lv = Math.max(0, Number.isFinite(maxLv) ? Math.min(maxLv, level) : level);
+    const targetLv = Math.max(0, Number.isFinite(maxLv) ? Math.min(maxLv, level) : level);
 
-    if (Number.isFinite(maxLv) && cfg.goldMax !== null && cfg.goldMax !== undefined) {
-        if (lv === 0) return cfg.goldMin;
-        if (lv >= maxLv) return cfg.goldMax;
-        const t = Math.pow(lv / maxLv, cfg.goldCurveExp ?? 1);
-        return Math.round(cfg.goldMin * Math.pow(cfg.goldMax / cfg.goldMin, t));
+    if (targetLv === 0) return cfg.goldMin;
+
+    let current = rawGoldAtStep(0, maxLv, cfg);
+    for (let s = 1; s <= targetLv; s++) {
+        const candidate = rawGoldAtStep(s, maxLv, cfg);
+        current = candidate > current ? candidate : current + 1;
     }
-
-    return (cfg.goldMin ?? 1) + lv;
+    return current;
 }
 
 export function getCloneCountValue(level, levelId = 1) {
@@ -462,7 +625,6 @@ export class UpgradeBlock {
         const g = this.podGraphics;
         g.clear();
 
-        // Pancarte supérieure
         const signW = Math.max(w + 6, Math.ceil(this.titleText.width) + 22);
         const signH = 26;
         const signTop = -hh - 31;
@@ -484,16 +646,13 @@ export class UpgradeBlock {
             .fillCircle(-signW * 0.5 + 6, signTop + signH * 0.5, 1.8)
             .fillCircle(signW * 0.5 - 6, signTop + signH * 0.5, 1.8);
 
-        // Ombre portée + renforts latéraux du boîtier
         g.fillStyle(0x020617, 0.5).fillRoundedRect(-hw + 4, -hh + 6, w, h, 14);
         g.fillStyle(BLOCK_THEME.bracketColor, 1)
             .fillRoundedRect(-hw - 3, -hh + 22, 5, h - 46, 2.5)
             .fillRoundedRect(hw - 2, -hh + 22, 5, h - 46, 2.5);
 
-        // Corps principal
         g.fillStyle(BLOCK_THEME.bodyColor, 0.98).fillRoundedRect(-hw, -hh, w, h, 14);
 
-        // En-tête niveau + barre de progression
         const headerH = 31;
         g.fillStyle(BLOCK_THEME.headerColor, 1)
             .fillRoundedRect(-hw + 3, -hh + 3, w - 6, headerH, { tl: 11, tr: 11, bl: 4, br: 4 });
@@ -503,7 +662,6 @@ export class UpgradeBlock {
             .lineTo(hw - 6, -hh + 3 + headerH)
             .strokePath();
 
-        // Écran central
         const screenTop = -hh + 38;
         const screenH = 62;
         g.fillStyle(BLOCK_THEME.screenColor, 0.98)
@@ -511,7 +669,6 @@ export class UpgradeBlock {
         g.lineStyle(1.4, BLOCK_THEME.frameColor, 0.55)
             .strokeRoundedRect(-hw + 8, screenTop, w - 16, screenH, 8);
 
-        // Tiret séparateur affiché uniquement si non maxé
         if (!maxed) {
             const dividerY = screenTop + 34;
             g.lineStyle(1, 0x334155, 0.65)
@@ -521,7 +678,6 @@ export class UpgradeBlock {
                 .strokePath();
         }
 
-        // Reflet vitre
         g.fillStyle(0xffffff, 0.035)
             .beginPath()
             .moveTo(-hw + 10, screenTop + 2)
@@ -531,7 +687,6 @@ export class UpgradeBlock {
             .closePath()
             .fillPath();
 
-        // Encart prix en bas
         const priceBoxTop = hh - 39;
         const priceBoxH = 27;
         const priceFill = maxed ? 0x1e1b4b : (affordable ? 0x064e3b : BLOCK_THEME.headerColor);
@@ -542,11 +697,9 @@ export class UpgradeBlock {
         g.lineStyle(1.4, priceStroke, affordable ? 0.9 : 0.45)
             .strokeRoundedRect(-hw + 8, priceBoxTop, w - 16, priceBoxH, 7);
 
-        // Contour extérieur du pod
         g.lineStyle(2.4, accentColor, 0.95)
             .strokeRoundedRect(-hw, -hh, w, h, 14);
 
-        // Bumper d'impact inférieur
         const pad = this.bumperPad;
         pad.clear();
         pad.fillStyle(BLOCK_THEME.frameColor, 1)

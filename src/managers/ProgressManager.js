@@ -14,15 +14,24 @@ const LEGACY_REPLAY_KEY = 'jumpfarm_replay_v2';
 const MUTE_STORAGE_KEY = 'jumpfarm_muted_v1';
 const PASSIVE_SAVE_INTERVAL_MS = 2000;
 
-// Augmenter cette valeur au fur et à mesure de l'ajout des étages (ex: 100)
-export const MAX_AVAILABLE_LEVEL = 5;
+export const MAX_AVAILABLE_LEVEL = 15;
 
 export const FIRST_CLEAR_BONUSES = {
-    1: 100,
-    2: 1000,
-    3: 20000,
-    4: 540000,
-    5: 16200000
+    1: 20*3,
+    2: 640*2,
+    3: 10240,
+    4: 163840,
+    5: 352256,
+    6: 757350,
+    7: 1628303,
+    8: 3500852,
+    9: 7526832,
+    10: 16182689,
+    11: 34792782,
+    12: 74804482,
+    13: 160829636,
+    14: 345783717,
+    15: 743434992,
 };
 
 export function getFirstClearBonus(levelId) {

@@ -6,6 +6,7 @@ import { LEVEL_2 } from '../levels/level2.js';
 import { LEVEL_3 } from '../levels/level3.js';
 import { LEVEL_4 } from '../levels/level4.js';
 import { LEVEL_5 } from '../levels/level5.js';
+import { LEVELS_6_TO_20 } from '../levels/level6to20.js';
 import { cgSDK } from '../sdk/crazygames.js';
 import { soundFX } from '../audio/SoundFX.js';
 import {
@@ -34,7 +35,8 @@ export class GameScene extends Phaser.Scene {
             2: LEVEL_2,
             3: LEVEL_3,
             4: LEVEL_4,
-            5: LEVEL_5
+            5: LEVEL_5,
+            ...LEVELS_6_TO_20
         };
         this.currentLevelData = LEVEL_1;
         this.activeColliders = [];
@@ -331,7 +333,6 @@ export class GameScene extends Phaser.Scene {
         if (!this.player || this.player.x < hub.entryX) {
             return hubH;
         }
-        // Laisse voir ~375px de sol/plateformes sous le joueur dans les grands niveaux tout en respectant worldHeight
         const floorMargin = level.cameraFloorMargin ?? Math.round(hubH * 0.52);
         return Math.max(hubH, Math.min(level.worldHeight, Math.round(this.player.y + floorMargin)));
     }
