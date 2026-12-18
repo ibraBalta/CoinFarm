@@ -5,9 +5,7 @@ import {
     MAX_AVAILABLE_LEVEL,
     LEVELS_PER_PAGE,
     isBonusLevel,
-    getBonusIndex,
     getBonusUnlockLevel,
-    getFloorOrder,
     getPageForLevel,
     getPageFloors,
     formatFloorLabel
@@ -15,6 +13,11 @@ import {
 
 const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 3));
 const SLOTS_PER_PAGE = LEVELS_PER_PAGE + 1;
+
+const TIMER_Y = 16;
+const TIMER_HALF_W = 100;
+const TIMER_H = 52;
+const TIMER_HIDE_MARGIN = 36;
 
 export class GameHUD {
     constructor(scene, progress) {
@@ -31,8 +34,13 @@ export class GameHUD {
         this.elevatorVisible = false;
         this.elevatorPage = 0;
         this._lastGoldPillW = 0;
-        this._elevatorPanelW = 204;
-        this._elevatorPanelH = 330;
+        this._elevatorPanelW = 192;
+        this._elevatorPanelH = 300;
+        this._elevatorBaseY = 190;
+        this._elevatorArrowBtns = [];
+        this._onPointerMove = null;
+        this._onGameOut = null;
+        this._timerHiddenByPlayer = false;
 
         this._activeFxObjects = new Set();
         this._activeFxTweens = new Set();
@@ -336,29 +344,78 @@ export class GameHUD {
 
     createTimerHUD() {
         const s = this.scene;
-        this.timerHudContainer = s.add.container(s.scale.width * 0.5, 16).setScrollFactor(0).setDepth(50);
+        this.timerHudContainer = s.add.container(s.scale.width * 0.5, TIMER_Y).setScrollFactor(0).setDepth(50);
 
         const timerBg = s.add.graphics();
-        timerBg.fillStyle(0x0f172a, 0.9).fillRoundedRect(-110, 0, 220, 56, 12);
-        timerBg.lineStyle(2, 0x38bdf8, 0.9).strokeRoundedRect(-110, 0, 220, 56, 12);
+        timerBg.fillStyle(0x0a101d, 0.9).fillRoundedRect(-TIMER_HALF_W, 0, TIMER_HALF_W * 2, TIMER_H, 12);
+        timerBg.lineStyle(1.5, 0x38bdf8, 0.65).strokeRoundedRect(-TIMER_HALF_W, 0, TIMER_HALF_W * 2, TIMER_H, 12);
 
-        this.timerValueText = s.add.text(0, 21, '⏱ 0.00 s', {
+        this.timerValueText = s.add.text(0, 19, '0.00 s', {
             fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-            fontSize: '21px',
+            fontSize: '20px',
             fontWeight: '900',
-            color: '#ffffff',
+            color: '#f8fafc',
             resolution: TEXT_RESOLUTION
         }).setOrigin(0.5);
 
-        this.timerRecordText = s.add.text(0, 44, 'BEST: --.-- s', {
+        this.timerRecordText = s.add.text(0, 39, 'BEST --.-- s', {
             fontFamily: 'system-ui, -apple-system, sans-serif',
-            fontSize: '11px',
+            fontSize: '10.5px',
             fontWeight: '800',
             color: '#fbbf24',
             resolution: TEXT_RESOLUTION
         }).setOrigin(0.5);
 
         this.timerHudContainer.add([timerBg, this.timerValueText, this.timerRecordText]);
+    }
+
+    _updateTimerProximityFade(showTimer) {
+        const container = this.timerHudContainer;
+        if (!container) return;
+
+        if (!showTimer) {
+            if (this._timerHiddenByPlayer || container.alpha !== 1) {
+                this._timerHiddenByPlayer = false;
+                this.scene.tweens.killTweensOf(container);
+                container.setAlpha(1);
+            }
+            return;
+        }
+
+        const player = this.scene.player;
+        const cam = this.scene.cameras?.main;
+        let near = false;
+
+        if (player && player.visible && cam) {
+            const zoom = cam.zoom || 1;
+            const capH = player.capsuleHeight || 56;
+            const halfW = (player.capsuleWidth || 32) * 0.5;
+            const screenX = (player.x - cam.worldView.x) * zoom + cam.x;
+            const screenTop = (player.y - capH - cam.worldView.y) * zoom + cam.y;
+            const screenBot = (player.y - cam.worldView.y) * zoom + cam.y;
+
+            const left = container.x - TIMER_HALF_W - TIMER_HIDE_MARGIN;
+            const right = container.x + TIMER_HALF_W + TIMER_HIDE_MARGIN;
+            const top = container.y - TIMER_HIDE_MARGIN;
+            const bottom = container.y + TIMER_H + TIMER_HIDE_MARGIN;
+
+            near =
+                screenX + halfW * zoom >= left &&
+                screenX - halfW * zoom <= right &&
+                screenBot >= top &&
+                screenTop <= bottom;
+        }
+
+        if (near !== this._timerHiddenByPlayer) {
+            this._timerHiddenByPlayer = near;
+            this.scene.tweens.killTweensOf(container);
+            this.scene.tweens.add({
+                targets: container,
+                alpha: near ? 0 : 1,
+                duration: near ? 110 : 160,
+                ease: 'Quad.easeOut'
+            });
+        }
     }
 
     createMuteButton() {
@@ -384,7 +441,7 @@ export class GameHUD {
         if (!this.elevatorContainer || !this._elevatorPanelH) return;
         const topSafe = 78;
         const bottomSafe = 14;
-        const maxAvailH = Math.max(200, h - topSafe - bottomSafe);
+        const maxAvailH = Math.max(180, h - topSafe - bottomSafe);
         const scale = Math.min(1, maxAvailH / this._elevatorPanelH);
         const scaledH = this._elevatorPanelH * scale;
         const idealY = Math.max(topSafe, Math.min(190, Math.round((h - scaledH) * 0.52)));
@@ -392,8 +449,207 @@ export class GameHUD {
         const baseX = avoidsTouchPad ? 244 : 176;
         const idealX = Math.min(baseX, Math.max(12, w - this._elevatorPanelW * scale - 12));
 
+        this._elevatorBaseY = idealY;
+        this.scene.tweens.killTweensOf(this.elevatorContainer);
         this.elevatorContainer.setScale(scale);
         this.elevatorContainer.setPosition(idealX, idealY);
+        if (this.elevatorVisible) {
+            this.elevatorContainer.setAlpha(1);
+            this._updateElevatorHover(this.scene.input?.activePointer);
+        }
+    }
+
+    _getElevatorLocalPoint(pointer) {
+        const c = this.elevatorContainer;
+        if (!c || !c.visible || !pointer) return null;
+        if (typeof pointer.x !== 'number' || typeof pointer.y !== 'number') return null;
+        const sx = c.scaleX || 1;
+        const sy = c.scaleY || 1;
+        return {
+            x: (pointer.x - c.x) / sx,
+            y: (pointer.y - c.y) / sy
+        };
+    }
+
+    _clearElevatorHover() {
+        if (this.floorButtons) {
+            this.floorButtons.forEach((slot) => {
+                if (slot.hovered) {
+                    slot.hovered = false;
+                    if (slot.visible && (slot.state === 'unlocked' || slot.state === 'bonus')) {
+                        this._drawFloorButton(slot);
+                    }
+                }
+            });
+        }
+        if (this._elevatorArrowBtns) {
+            this._elevatorArrowBtns.forEach((arrow) => {
+                if (arrow.hovered) {
+                    arrow.hovered = false;
+                    arrow.draw(false);
+                }
+            });
+        }
+    }
+
+    _updateElevatorHover(pointer) {
+        if (!this.elevatorContainer?.visible) {
+            this._clearElevatorHover();
+            return;
+        }
+        const local = this._getElevatorLocalPoint(pointer);
+        if (!local) {
+            this._clearElevatorHover();
+            return;
+        }
+
+        if (this.floorButtons) {
+            this.floorButtons.forEach((slot) => {
+                const inside = Boolean(
+                    slot.visible &&
+                    local.x >= slot.baseX &&
+                    local.x <= slot.baseX + slot.btnW &&
+                    local.y >= slot.baseY &&
+                    local.y <= slot.baseY + slot.btnH
+                );
+                if (inside !== slot.hovered) {
+                    slot.hovered = inside;
+                    if (slot.state === 'unlocked' || slot.state === 'bonus') {
+                        this._drawFloorButton(slot);
+                    }
+                }
+            });
+        }
+
+        if (this._elevatorArrowBtns) {
+            this._elevatorArrowBtns.forEach((arrow) => {
+                const inside =
+                    Math.abs(local.x - arrow.cx) <= arrow.hitW * 0.5 &&
+                    Math.abs(local.y - arrow.cy) <= arrow.hitH * 0.5;
+                if (inside !== arrow.hovered) {
+                    arrow.hovered = inside;
+                    arrow.draw(inside);
+                }
+            });
+        }
+    }
+
+    _makeElevatorArrowBtn(cx, cy, dir) {
+        const s = this.scene;
+        const visual = s.add.container(cx, cy);
+        const bg = s.add.graphics();
+        const icon = s.add.graphics();
+
+        const draw = (hovered) => {
+            bg.clear();
+            bg.fillStyle(hovered ? 0x1e293b : 0x0f172a, hovered ? 0.95 : 0.6)
+                .fillRoundedRect(-15, -12, 30, 24, 6);
+            if (hovered) {
+                bg.lineStyle(1, 0xfbbf24, 0.55).strokeRoundedRect(-15, -12, 30, 24, 6);
+            }
+
+            icon.clear();
+            icon.lineStyle(2, hovered ? 0xfef08a : 0x94a3b8, 1);
+            icon.beginPath();
+            if (dir < 0) {
+                icon.moveTo(3, -4.5).lineTo(-2.5, 0).lineTo(3, 4.5);
+            } else {
+                icon.moveTo(-3, -4.5).lineTo(2.5, 0).lineTo(-3, 4.5);
+            }
+            icon.strokePath();
+        };
+
+        draw(false);
+        visual.add([bg, icon]);
+
+        const hit = s.add.zone(cx, cy, 32, 26).setScrollFactor(0).setInteractive({ useHandCursor: true });
+        hit.on('pointerdown', () => {
+            const pages = Math.max(1, Math.ceil(MAX_AVAILABLE_LEVEL / LEVELS_PER_PAGE));
+            this.elevatorPage = (this.elevatorPage + dir + pages) % pages;
+            this.refreshElevatorSelector();
+        });
+
+        this.elevatorContainer.add([visual, hit]);
+        this._elevatorArrowBtns.push({ cx, cy, hitW: 32, hitH: 26, hovered: false, draw });
+    }
+
+    _drawFloorButton(slot) {
+        const { btnBg, label, badge, btnW, btnH, state, hovered, isBonus, reqLevel } = slot;
+        const r = 9;
+        btnBg.clear();
+
+        if (state === 'missing') {
+            btnBg.fillStyle(0x0f172a, 0.35).fillRoundedRect(0, 0, btnW, btnH, r);
+            btnBg.lineStyle(1, 0x1e293b, 0.5).strokeRoundedRect(0, 0, btnW, btnH, r);
+            label.setX(14).setColor('#475569');
+            badge.setText('SOON').setColor('#334155');
+            return;
+        }
+
+        if (state === 'locked') {
+            btnBg.fillStyle(0x0f172a, 0.6).fillRoundedRect(0, 0, btnW, btnH, r);
+            btnBg.lineStyle(1, 0x1e293b, 0.85).strokeRoundedRect(0, 0, btnW, btnH, r);
+            btnBg.fillStyle(0x334155, 0.9).fillCircle(12, btnH * 0.5, 2.5);
+            label.setX(23).setColor('#64748b');
+            badge.setText(`LV ${reqLevel}`).setColor('#64748b');
+            return;
+        }
+
+        if (state === 'current') {
+            btnBg.fillStyle(isBonus ? 0x2a1b47 : 0x1c2538, 0.96).fillRoundedRect(0, 0, btnW, btnH, r);
+            btnBg.lineStyle(1.5, 0xfbbf24, 0.92).strokeRoundedRect(0, 0, btnW, btnH, r);
+            btnBg.fillStyle(0xfbbf24, 1).fillRoundedRect(6, 9, 3, btnH - 18, 1.5);
+            btnBg.fillStyle(0xfbbf24, 1).fillCircle(btnW - 13, btnH * 0.5, 3);
+            label.setX(18).setColor('#fef08a');
+            badge.setText('');
+            return;
+        }
+
+        if (state === 'bonus') {
+            btnBg.fillStyle(hovered ? 0x352063 : 0x221540, 0.94).fillRoundedRect(0, 0, btnW, btnH, r);
+            btnBg.lineStyle(hovered ? 1.5 : 1, hovered ? 0xc084fc : 0x7c3aed, hovered ? 0.95 : 0.65)
+                .strokeRoundedRect(0, 0, btnW, btnH, r);
+            btnBg.fillStyle(0xc084fc, hovered ? 1 : 0.85).fillCircle(12, btnH * 0.5, 3);
+            label.setX(23).setColor(hovered ? '#ffffff' : '#ede9fe');
+            badge.setText('');
+            return;
+        }
+
+        // Unlocked standard
+        btnBg.fillStyle(hovered ? 0x1f304a : 0x142033, 0.92).fillRoundedRect(0, 0, btnW, btnH, r);
+        btnBg.lineStyle(hovered ? 1.5 : 1, hovered ? 0x34d399 : 0x334155, hovered ? 0.9 : 0.72)
+            .strokeRoundedRect(0, 0, btnW, btnH, r);
+        btnBg.fillStyle(0x34d399, hovered ? 1 : 0.8).fillCircle(12, btnH * 0.5, 3);
+        label.setX(23).setColor(hovered ? '#ffffff' : '#e2e8f0');
+        badge.setText('');
+    }
+
+    _shakeSlot(slot, flashRed = false) {
+        const { rowContainer, baseX, badge } = slot;
+        this.scene.tweens.killTweensOf(rowContainer);
+        rowContainer.setX(baseX);
+        this.scene.tweens.add({
+            targets: rowContainer,
+            x: baseX + 4,
+            duration: 42,
+            yoyo: true,
+            repeat: 2,
+            ease: 'Sine.easeInOut',
+            onComplete: () => {
+                if (rowContainer.active) rowContainer.setX(baseX);
+            }
+        });
+
+        if (flashRed && badge?.active) {
+            slot.flashTimer?.remove?.();
+            badge.setColor('#f87171');
+            slot.flashTimer = this.scene.time.delayedCall(450, () => {
+                slot.flashTimer = null;
+                if (badge.active && slot.state === 'locked') {
+                    badge.setColor('#64748b');
+                }
+            });
+        }
     }
 
     createElevatorSelector() {
@@ -402,126 +658,123 @@ export class GameHUD {
         const totalPages = Math.max(1, Math.ceil(MAX_AVAILABLE_LEVEL / LEVELS_PER_PAGE));
         const hasPagination = totalPages > 1;
 
-        const panelW = 204;
-        const headerOffset = hasPagination ? 54 : 36;
-        const rowStep = 42;
-        const btnH = 36;
-        const panelH = headerOffset + visibleSlots * rowStep + 24;
+        const panelW = 192;
+        const padX = 12;
+        const btnW = panelW - padX * 2;
+        const btnH = 34;
+        const rowStep = 41;
+        const startY = 50;
+        const rowsBottom = startY + visibleSlots * rowStep - (rowStep - btnH);
+        const footerY = rowsBottom + 10;
+        const panelH = hasPagination ? footerY + 38 : rowsBottom + 12;
 
         this._elevatorPanelW = panelW;
         this._elevatorPanelH = panelH;
+        this._elevatorArrowBtns = [];
 
         this.elevatorContainer = s.add.container(176, 190).setScrollFactor(0).setDepth(60).setVisible(false);
 
         const panelBg = s.add.graphics()
-            .fillStyle(0x0f172a, 0.96).fillRoundedRect(0, 0, panelW, panelH, 14)
-            .lineStyle(2, 0xfbbf24, 0.95).strokeRoundedRect(0, 0, panelW, panelH, 14);
+            .fillStyle(0x000000, 0.34).fillRoundedRect(-2, 4, panelW + 4, panelH + 4, 18)
+            .fillStyle(0x0a101d, 0.94).fillRoundedRect(0, 0, panelW, panelH, 16)
+            .fillStyle(0xffffff, 0.035).fillRoundedRect(1, 1, panelW - 2, 40, { tl: 15, tr: 15, bl: 0, br: 0 })
+            .lineStyle(1.5, 0xfbbf24, 0.48).strokeRoundedRect(0, 0, panelW, panelH, 16)
+            .fillStyle(0xfbbf24, 0.85).fillRoundedRect(panelW * 0.5 - 14, 9, 28, 3, 1.5)
+            .lineStyle(1, 0x334155, 0.65).lineBetween(16, 40, panelW - 16, 40);
 
-        const title = s.add.text(panelW * 0.5, 18, 'ELEVATOR', {
+        const title = s.add.text(panelW * 0.5, 26, 'ELEVATOR', {
             fontFamily: 'system-ui, -apple-system, sans-serif',
-            fontSize: '12px',
-            fontWeight: '900',
-            color: '#fef08a',
-            resolution: TEXT_RESOLUTION
-        }).setOrigin(0.5);
-
-        this.elevatorHintText = s.add.text(panelW * 0.5, panelH - 12, '', {
-            fontFamily: 'system-ui, -apple-system, sans-serif',
-            fontSize: '9.5px',
+            fontSize: '11px',
             fontWeight: '800',
-            color: '#94a3b8',
-            align: 'center',
+            color: '#fef3c7',
             resolution: TEXT_RESOLUTION
         }).setOrigin(0.5);
+        if (typeof title.setLetterSpacing === 'function') {
+            title.setLetterSpacing(2.5);
+        }
 
-        this.elevatorContainer.add([panelBg, title, this.elevatorHintText]);
+        this.elevatorContainer.add([panelBg, title]);
 
         if (hasPagination) {
-            this.elevatorPageText = s.add.text(panelW * 0.5, 38, '', {
+            const footerDivider = s.add.graphics()
+                .lineStyle(1, 0x334155, 0.55)
+                .lineBetween(16, footerY, panelW - 16, footerY);
+
+            const centerY = footerY + 19;
+            this.elevatorPageText = s.add.text(panelW * 0.5, centerY, '', {
                 fontFamily: 'system-ui, -apple-system, sans-serif',
-                fontSize: '10px',
-                fontWeight: '900',
+                fontSize: '10.5px',
+                fontWeight: '800',
                 color: '#cbd5e1',
                 resolution: TEXT_RESOLUTION
             }).setOrigin(0.5);
 
-            const prevBtn = s.add.text(24, 38, '◀', {
-                fontFamily: 'system-ui, -apple-system, sans-serif',
-                fontSize: '12px',
-                fontWeight: '900',
-                color: '#fbbf24',
-                resolution: TEXT_RESOLUTION
-            }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-
-            const nextBtn = s.add.text(panelW - 24, 38, '▶', {
-                fontFamily: 'system-ui, -apple-system, sans-serif',
-                fontSize: '12px',
-                fontWeight: '900',
-                color: '#fbbf24',
-                resolution: TEXT_RESOLUTION
-            }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-
-            prevBtn.on('pointerdown', () => {
-                const pages = Math.max(1, Math.ceil(MAX_AVAILABLE_LEVEL / LEVELS_PER_PAGE));
-                this.elevatorPage = (this.elevatorPage - 1 + pages) % pages;
-                this.refreshElevatorSelector();
-            });
-
-            nextBtn.on('pointerdown', () => {
-                const pages = Math.max(1, Math.ceil(MAX_AVAILABLE_LEVEL / LEVELS_PER_PAGE));
-                this.elevatorPage = (this.elevatorPage + 1) % pages;
-                this.refreshElevatorSelector();
-            });
-
-            this.elevatorContainer.add([this.elevatorPageText, prevBtn, nextBtn]);
+            this.elevatorContainer.add([footerDivider, this.elevatorPageText]);
+            this._makeElevatorArrowBtn(28, centerY, -1);
+            this._makeElevatorArrowBtn(panelW - 28, centerY, 1);
         }
 
         this.floorButtons = [];
         for (let idx = 0; idx < visibleSlots; idx++) {
-            const y = headerOffset + idx * rowStep;
-            const btnW = panelW - 24;
+            const y = startY + idx * rowStep;
+            const rowContainer = s.add.container(padX, y);
             const btnBg = s.add.graphics();
-            const label = s.add.text(panelW * 0.5, y + 11.5, '', {
-                fontFamily: 'system-ui, -apple-system, sans-serif',
-                fontSize: '11.5px',
-                fontWeight: '900',
-                color: '#ffffff',
-                resolution: TEXT_RESOLUTION
-            }).setOrigin(0.5);
 
-            const subLabel = s.add.text(panelW * 0.5, y + 25, '', {
+            const label = s.add.text(23, btnH * 0.5, '', {
                 fontFamily: 'system-ui, -apple-system, sans-serif',
-                fontSize: '8.5px',
+                fontSize: '12px',
                 fontWeight: '800',
-                color: '#94a3b8',
+                color: '#f1f5f9',
                 resolution: TEXT_RESOLUTION
-            }).setOrigin(0.5);
+            }).setOrigin(0, 0.5);
 
-            const hit = s.add.zone(panelW * 0.5, y + btnH * 0.5, btnW, btnH).setInteractive({ useHandCursor: true });
-            const slotObj = { floorId: null, btnBg, label, subLabel, hit, y, btnW, btnH };
+            const badge = s.add.text(btnW - 11, btnH * 0.5, '', {
+                fontFamily: 'system-ui, -apple-system, sans-serif',
+                fontSize: '9px',
+                fontWeight: '800',
+                color: '#64748b',
+                resolution: TEXT_RESOLUTION
+            }).setOrigin(1, 0.5);
+
+            rowContainer.add([btnBg, label, badge]);
+
+            const hit = s.add.zone(padX + btnW * 0.5, y + btnH * 0.5, btnW, btnH)
+                .setScrollFactor(0)
+                .setInteractive({ useHandCursor: true });
+
+            const slotObj = {
+                floorId: null,
+                visible: false,
+                rowContainer,
+                baseX: padX,
+                baseY: y,
+                btnBg,
+                label,
+                badge,
+                hit,
+                btnW,
+                btnH,
+                state: 'missing',
+                hovered: false,
+                isBonus: false,
+                reqLevel: 0,
+                flashTimer: null
+            };
 
             hit.on('pointerdown', () => {
                 const targetFloor = slotObj.floorId;
                 if (targetFloor === null || targetFloor === undefined) return;
 
-                const exists = Boolean(this.scene.levelsById?.[targetFloor]);
-                if (!exists) {
-                    const bIdx = getBonusIndex(targetFloor);
-                    if (this.elevatorHintText) {
-                        this.elevatorHintText.setColor('#cbd5e1');
-                        this.elevatorHintText.setText(bIdx ? `Bonus ${bIdx} coming soon!` : 'Coming soon!');
-                    }
+                if (slotObj.state === 'missing') {
+                    this._shakeSlot(slotObj, false);
                     return;
                 }
-
-                if (!this.progress.isLevelUnlocked(targetFloor)) {
-                    const reqLevel = isBonusLevel(targetFloor)
-                        ? getBonusUnlockLevel(targetFloor)
-                        : targetFloor - 1;
-                    if (reqLevel >= 1 && this.elevatorHintText) {
-                        this.elevatorHintText.setColor('#fca5a5');
-                        this.elevatorHintText.setText(`Beat Level ${reqLevel} to unlock!`);
-                    }
+                if (slotObj.state === 'locked') {
+                    this._shakeSlot(slotObj, true);
+                    return;
+                }
+                if (slotObj.state === 'current') {
+                    this.setElevatorVisible(false);
                     return;
                 }
 
@@ -529,9 +782,14 @@ export class GameHUD {
                 this.scene.travelToLevelFloor(targetFloor);
             });
 
-            this.elevatorContainer.add([btnBg, label, subLabel, hit]);
+            this.elevatorContainer.add([rowContainer, hit]);
             this.floorButtons.push(slotObj);
         }
+
+        this._onPointerMove = (pointer) => this._updateElevatorHover(pointer);
+        this._onGameOut = () => this._clearElevatorHover();
+        s.input.on('pointermove', this._onPointerMove);
+        s.input.on('gameout', this._onGameOut);
 
         this._layoutElevatorPanel(s.scale.width, s.scale.height);
         this.refreshElevatorSelector();
@@ -543,113 +801,131 @@ export class GameHUD {
         const totalPages = Math.max(1, Math.ceil(MAX_AVAILABLE_LEVEL / LEVELS_PER_PAGE));
         this.elevatorPage = Math.max(0, Math.min(this.elevatorPage, totalPages - 1));
 
-        const startFloor = this.elevatorPage * LEVELS_PER_PAGE + 1;
-        const endFloor = Math.min(MAX_AVAILABLE_LEVEL, startFloor + LEVELS_PER_PAGE - 1);
         const pageFloors = getPageFloors(this.elevatorPage);
-
-        if (this.elevatorPageText) {
-            this.elevatorPageText.setText(`FL. ${startFloor}-${endFloor} + B${this.elevatorPage + 1} (${this.elevatorPage + 1}/${totalPages})`);
+        const pageLabel = `${this.elevatorPage + 1} / ${totalPages}`;
+        if (this.elevatorPageText && this.elevatorPageText.text !== pageLabel) {
+            this.elevatorPageText.setText(pageLabel);
         }
 
-        let firstLockedFloor = null;
-        let firstLockedOrder = Infinity;
+        const local = this.elevatorContainer?.visible
+            ? this._getElevatorLocalPoint(this.scene.input?.activePointer)
+            : null;
 
-        this.floorButtons.forEach((b, idx) => {
+        this.floorButtons.forEach((slot, idx) => {
             const floorId = pageFloors[idx];
             const isValid = floorId !== undefined && floorId !== null;
-            b.floorId = isValid ? floorId : null;
+            const prevFloorId = slot.floorId;
+            const prevVisible = slot.visible;
+            const prevState = slot.state;
+            const prevReqLevel = slot.reqLevel;
+            const prevIsBonus = slot.isBonus;
 
-            b.btnBg.setVisible(isValid);
-            b.label.setVisible(isValid);
-            b.subLabel.setVisible(isValid);
-            if (b.hit.input) b.hit.input.enabled = isValid;
-            if (!isValid) return;
+            slot.floorId = isValid ? floorId : null;
+            slot.visible = isValid;
+            slot.rowContainer.setVisible(isValid);
+            slot.hit.setVisible(isValid);
+            if (slot.hit.input) slot.hit.input.enabled = isValid;
+
+            if (!isValid) {
+                slot.hovered = false;
+                slot.flashTimer?.remove?.();
+                slot.flashTimer = null;
+                this.scene.tweens.killTweensOf(slot.rowContainer);
+                slot.rowContainer.setX(slot.baseX);
+                return;
+            }
 
             const isBonus = isBonusLevel(floorId);
             const exists = Boolean(this.scene.levelsById?.[floorId]);
             const unlocked = exists && this.progress.isLevelUnlocked(floorId);
             const isCurrent = floorId === currentFloor;
-            const floorTitle = formatFloorLabel(floorId);
             const reqLevel = isBonus ? getBonusUnlockLevel(floorId) : floorId - 1;
 
-            if (exists && !unlocked) {
-                const order = getFloorOrder(floorId);
-                if (order < firstLockedOrder) {
-                    firstLockedOrder = order;
-                    firstLockedFloor = floorId;
+            let nextState = 'unlocked';
+            if (!exists) nextState = 'missing';
+            else if (!unlocked) nextState = 'locked';
+            else if (isCurrent) nextState = 'current';
+            else if (isBonus) nextState = 'bonus';
+
+            const floorChanged = prevFloorId !== floorId || !prevVisible;
+            const stateChanged =
+                floorChanged ||
+                prevState !== nextState ||
+                prevReqLevel !== reqLevel ||
+                prevIsBonus !== isBonus;
+
+            slot.isBonus = isBonus;
+            slot.reqLevel = reqLevel;
+            slot.state = nextState;
+
+            if (floorChanged) {
+                slot.label.setText(formatFloorLabel(floorId));
+            }
+            if (stateChanged) {
+                slot.flashTimer?.remove?.();
+                slot.flashTimer = null;
+                this.scene.tweens.killTweensOf(slot.rowContainer);
+                slot.rowContainer.setX(slot.baseX);
+            }
+
+            const nextCursor = (nextState === 'unlocked' || nextState === 'bonus') ? 'pointer' : 'default';
+            if (slot.hit.input && slot.hit.input.cursor !== nextCursor) {
+                slot.hit.input.cursor = nextCursor;
+            }
+
+            let hoverChanged = false;
+            if (local) {
+                const inside =
+                    local.x >= slot.baseX &&
+                    local.x <= slot.baseX + slot.btnW &&
+                    local.y >= slot.baseY &&
+                    local.y <= slot.baseY + slot.btnH;
+                if (inside !== slot.hovered) {
+                    slot.hovered = inside;
+                    hoverChanged = true;
                 }
             }
 
-            b.btnBg.clear();
-
-            if (!exists) {
-                b.btnBg.fillStyle(0x0b1120, 0.92).fillRoundedRect(12, b.y, b.btnW, b.btnH, 8);
-                b.btnBg.lineStyle(1.4, 0x334155, 0.8).strokeRoundedRect(12, b.y, b.btnW, b.btnH, 8);
-                b.label.setText(isBonus ? `★ ${floorTitle}` : floorTitle);
-                b.label.setColor('#64748b');
-                b.subLabel.setText('COMING SOON');
-                b.subLabel.setColor('#475569');
-                return;
-            }
-
-            const fillColor = isCurrent
-                ? (isBonus ? 0x4c1d95 : 0x1e3a8a)
-                : (unlocked ? (isBonus ? 0x2e1065 : 0x1e293b) : 0x111827);
-            const strokeColor = isCurrent
-                ? 0xfbbf24
-                : (unlocked ? (isBonus ? 0xc084fc : 0x34d399) : (isBonus ? 0x6d28d9 : 0x475569));
-
-            b.btnBg.fillStyle(fillColor, 0.95).fillRoundedRect(12, b.y, b.btnW, b.btnH, 8);
-            b.btnBg.lineStyle(1.6, strokeColor, 0.9).strokeRoundedRect(12, b.y, b.btnW, b.btnH, 8);
-
-            if (!unlocked) {
-                b.label.setText(`🔒 ${floorTitle}`);
-                b.label.setColor('#94a3b8');
-                b.subLabel.setText(`Beat Level ${reqLevel} first`);
-                b.subLabel.setColor('#f87171');
-            } else if (isCurrent) {
-                b.label.setText(isBonus ? `★ ${floorTitle}` : floorTitle);
-                b.label.setColor('#fef08a');
-                b.subLabel.setText('CURRENT FLOOR');
-                b.subLabel.setColor('#fde68a');
-            } else if (isBonus) {
-                b.label.setText(`★ ${floorTitle}`);
-                b.label.setColor('#e9d5ff');
-                b.subLabel.setText('BONUS HUB');
-                b.subLabel.setColor('#d8b4fe');
-            } else {
-                b.label.setText(floorTitle);
-                b.label.setColor('#6ee7b7');
-                b.subLabel.setText('UNLOCKED');
-                b.subLabel.setColor('#34d399');
+            if (stateChanged || (hoverChanged && (nextState === 'unlocked' || nextState === 'bonus'))) {
+                this._drawFloorButton(slot);
             }
         });
-
-        if (this.elevatorHintText) {
-            this.elevatorHintText.setColor('#94a3b8');
-            if (firstLockedFloor !== null) {
-                const reqLevel = isBonusLevel(firstLockedFloor)
-                    ? getBonusUnlockLevel(firstLockedFloor)
-                    : firstLockedFloor - 1;
-                this.elevatorHintText.setText(
-                    `Complete Level ${reqLevel} to unlock ${formatFloorLabel(firstLockedFloor)}`
-                );
-            } else {
-                this.elevatorHintText.setText('Select a floor');
-            }
-        }
     }
 
     setElevatorVisible(visible) {
         const nextVisible = Boolean(visible);
-        if (nextVisible && !this.elevatorVisible) {
+        const justOpened = nextVisible && !this.elevatorVisible;
+        const justClosed = !nextVisible && this.elevatorVisible;
+
+        if (justOpened) {
             const currentFloor = this.scene.currentLevelData?.id || 1;
             this.elevatorPage = getPageForLevel(currentFloor);
             this._layoutElevatorPanel(this.scene.scale.width, this.scene.scale.height);
+        } else if (justClosed) {
+            if (this.elevatorContainer) {
+                this.scene.tweens.killTweensOf(this.elevatorContainer);
+            }
+            this._clearElevatorHover();
         }
+
         this.elevatorVisible = nextVisible;
-        if (this.elevatorVisible) this.refreshElevatorSelector();
         this.syncVisibility();
+
+        if (justOpened) {
+            this.refreshElevatorSelector();
+            if (this.elevatorContainer) {
+                this.scene.tweens.killTweensOf(this.elevatorContainer);
+                this.elevatorContainer.setAlpha(0);
+                this.elevatorContainer.setY(this._elevatorBaseY + 8);
+                this.scene.tweens.add({
+                    targets: this.elevatorContainer,
+                    alpha: 1,
+                    y: this._elevatorBaseY,
+                    duration: 160,
+                    ease: 'Cubic.easeOut'
+                });
+            }
+        }
     }
 
     showBackgroundCloneGain() {}
@@ -814,7 +1090,7 @@ export class GameHUD {
         this._updateGoldText(displayedGold);
 
         if (this.timerRecordText) {
-            this.timerRecordText.setText(`BEST: ${formatRunTime(p.getBestTimeMs(levelId))}`);
+            this.timerRecordText.setText(`BEST ${formatRunTime(p.getBestTimeMs(levelId))}`);
         }
         if (this.scene.recordScreen) {
             this.scene.recordScreen.updateData(
@@ -838,10 +1114,16 @@ export class GameHUD {
         const inLevel = this.scene.inLevel;
 
         if (this.goldHudContainer) this.goldHudContainer.setVisible(!editorOpen && !inLevel);
-        if (this.timerHudContainer) this.timerHudContainer.setVisible(!editorOpen && inLevel);
+        if (this.timerHudContainer) {
+            const showTimer = !editorOpen && inLevel;
+            this.timerHudContainer.setVisible(showTimer);
+            this._updateTimerProximityFade(showTimer);
+        }
         if (this.muteButtonContainer) this.muteButtonContainer.setVisible(!editorOpen);
         if (this.elevatorContainer) {
-            this.elevatorContainer.setVisible(!editorOpen && !inLevel && !ridingElevator && this.elevatorVisible);
+            const showElevator = !editorOpen && !inLevel && !ridingElevator && this.elevatorVisible;
+            this.elevatorContainer.setVisible(showElevator);
+            if (!showElevator) this._clearElevatorHover();
         }
         if (this.touchControls) {
             this.touchControls.root.setVisible(!editorOpen && !ridingElevator);
@@ -853,12 +1135,28 @@ export class GameHUD {
 
     setTimerMs(ms) {
         if (this.timerValueText) {
-            this.timerValueText.setText(`⏱ ${formatRunTime(ms)}`);
+            this.timerValueText.setText(formatRunTime(ms));
         }
     }
 
     destroy() {
         this.clearRewardFx();
+        if (this._onPointerMove) {
+            this.scene.input.off('pointermove', this._onPointerMove);
+            this._onPointerMove = null;
+        }
+        if (this._onGameOut) {
+            this.scene.input.off('gameout', this._onGameOut);
+            this._onGameOut = null;
+        }
+        if (this.floorButtons) {
+            this.floorButtons.forEach((slot) => {
+                slot.flashTimer?.remove?.();
+                this.scene.tweens.killTweensOf(slot.rowContainer);
+            });
+        }
+        if (this.elevatorContainer) this.scene.tweens.killTweensOf(this.elevatorContainer);
+        if (this.timerHudContainer) this.scene.tweens.killTweensOf(this.timerHudContainer);
         if (this._hudSparkEmitter) {
             this._hudSparkEmitter.destroy();
             this._hudSparkEmitter = null;

@@ -13,6 +13,11 @@ export class LevelBuilder {
         this.scene = scene;
     }
 
+    _hash(a, b = 0, c = 0) {
+        const n = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453;
+        return n - Math.floor(n);
+    }
+
     _ensureBackgroundTextures() {
         const s = this.scene;
 
@@ -75,6 +80,141 @@ export class LevelBuilder {
             g.lineStyle(1.5, 0xfbbf24, 0.15).beginPath().moveTo(0, h - 54).lineTo(w, h - 54).strokePath();
 
             g.generateTexture('casino_modern_arches', w, h);
+            g.destroy();
+        }
+    }
+
+    _ensureBlockTextures() {
+        const s = this.scene;
+
+        // Grain de bois acajou / laiton (planches chaudes cohérentes avec le décor)
+        if (!s.textures.exists('block_wood_tile')) {
+            const w = 128;
+            const h = 64;
+            const g = s.make.graphics({ x: 0, y: 0, add: false });
+
+            // Jointures de planches horizontales
+            const seams = [21, 43];
+            seams.forEach((sy) => {
+                g.fillStyle(0x3a1c0a, 0.42).fillRect(0, sy, w, 1.5);
+                g.fillStyle(0xfde68a, 0.12).fillRect(0, sy + 1.5, w, 1);
+            });
+
+            // Jointures verticales décalées
+            g.fillStyle(0x3a1c0a, 0.32);
+            g.fillRect(42, 0, 1.5, 21);
+            g.fillRect(98, 21, 1.5, 22);
+            g.fillRect(24, 43, 1.5, 21);
+
+            // Fibres du bois subtiles
+            const fibers = [
+                { x: 4, y: 6, len: 30, a: 0.22 },
+                { x: 54, y: 9, len: 48, a: 0.18 },
+                { x: 18, y: 15, len: 20, a: 0.16 },
+                { x: 10, y: 27, len: 62, a: 0.2 },
+                { x: 82, y: 34, len: 34, a: 0.16 },
+                { x: 36, y: 50, len: 56, a: 0.22 },
+                { x: 4, y: 57, len: 22, a: 0.15 }
+            ];
+            fibers.forEach((f) => {
+                g.fillStyle(0x4a240e, f.a).fillRoundedRect(f.x, f.y, f.len, 2, 1);
+                g.fillStyle(0xf3c898, f.a * 0.65).fillRect(f.x + 2, f.y + 2, Math.max(0, f.len - 4), 1);
+            });
+
+            // Petit nœud de bois discret
+            g.lineStyle(1, 0x3a1c0a, 0.22).strokeEllipse(74, 12, 10, 4);
+            g.lineStyle(1, 0x3a1c0a, 0.18).strokeEllipse(112, 52, 9, 4);
+
+            g.generateTexture('block_wood_tile', w, h);
+            g.destroy();
+        }
+
+        // Facettes cristallines de glace (1 seule draw call même sur un mur de 10 000 px)
+        if (!s.textures.exists('block_ice_tile')) {
+            const size = 128;
+            const g = s.make.graphics({ x: 0, y: 0, add: false });
+
+            // Bandes diagonales de réfraction
+            g.fillStyle(0xe0f2fe, 0.18);
+            g.beginPath()
+                .moveTo(8, 0).lineTo(36, 0).lineTo(0, 36).lineTo(0, 8)
+                .closePath().fillPath();
+            g.beginPath()
+                .moveTo(128, 8).lineTo(128, 36).lineTo(36, 128).lineTo(8, 128)
+                .closePath().fillPath();
+
+            g.fillStyle(0xffffff, 0.16);
+            g.beginPath()
+                .moveTo(68, 0).lineTo(84, 0).lineTo(0, 84).lineTo(0, 68)
+                .closePath().fillPath();
+            g.beginPath()
+                .moveTo(128, 68).lineTo(128, 84).lineTo(84, 128).lineTo(68, 128)
+                .closePath().fillPath();
+
+            // Facettes sombres profondes
+            g.fillStyle(0x0284c7, 0.2);
+            g.fillTriangle(26, 46, 56, 30, 48, 66);
+            g.fillTriangle(86, 92, 114, 72, 106, 110);
+
+            // Micro-étincelles de givre
+            const sparkles = [
+                [24, 24, 4], [96, 30, 3], [52, 86, 3.5], [108, 104, 2.5], [14, 100, 2.5]
+            ];
+            sparkles.forEach(([sx, sy, sr]) => {
+                g.fillStyle(0xffffff, 0.55);
+                g.fillRect(sx - sr, sy - 0.6, sr * 2, 1.2);
+                g.fillRect(sx - 0.6, sy - sr, 1.2, sr * 2);
+            });
+
+            g.lineStyle(1, 0xffffff, 0.16);
+            g.beginPath()
+                .moveTo(18, 60).lineTo(44, 44).lineTo(60, 54)
+                .moveTo(74, 22).lineTo(100, 42)
+                .strokePath();
+
+            g.generateTexture('block_ice_tile', size, size);
+            g.destroy();
+        }
+
+        // Bulles translucides de gelée / slime pour les trampolines
+        if (!s.textures.exists('block_slime_tile')) {
+            const w = 128;
+            const h = 64;
+            const g = s.make.graphics({ x: 0, y: 0, add: false });
+
+            const bubbles = [
+                [18, 18, 8], [54, 14, 5], [88, 22, 9], [116, 14, 4],
+                [36, 44, 6], [70, 48, 7], [106, 46, 5], [10, 48, 4]
+            ];
+            bubbles.forEach(([bx, by, br]) => {
+                g.fillStyle(0x2e1065, 0.24).fillCircle(bx, by + 1, br + 0.8);
+                g.fillStyle(0xc4b5fd, 0.18).fillCircle(bx, by, br);
+                g.fillStyle(0xf5f3ff, 0.55).fillCircle(bx - br * 0.34, by - br * 0.34, Math.max(1.2, br * 0.26));
+            });
+
+            g.generateTexture('block_slime_tile', w, h);
+            g.destroy();
+        }
+
+        // Carré de chocolat moulé en relief (biseau 3D satiné)
+        if (!s.textures.exists('block_choco_tile')) {
+            const size = 36;
+            const g = s.make.graphics({ x: 0, y: 0, add: false });
+
+            g.fillStyle(0x240a04, 0.92).fillRect(0, 0, size, size);
+            g.fillStyle(0x6e2b16, 1).fillRoundedRect(2, 2, size - 4, size - 4, 4);
+            // Face centrale surélevée
+            g.fillStyle(0x521d0d, 1).fillRoundedRect(5, 5, size - 10, size - 10, 2);
+            // Biseau haut / gauche lumineux
+            g.fillStyle(0x9c4524, 0.72).fillRect(4, 2.5, size - 8, 2.5);
+            g.fillStyle(0x8a3a1c, 0.55).fillRect(2.5, 4, 2.5, size - 8);
+            // Biseau bas / droite sombre
+            g.fillStyle(0x2d0d05, 0.78).fillRect(4, size - 5, size - 8, 2.5);
+            g.fillStyle(0x2d0d05, 0.65).fillRect(size - 5, 4, 2.5, size - 8);
+            // Reflet satiné discret
+            g.fillStyle(0xfde68a, 0.16).fillRoundedRect(6, 5.5, 10, 2, 1);
+
+            g.generateTexture('block_choco_tile', size, size);
             g.destroy();
         }
     }
@@ -165,7 +305,6 @@ export class LevelBuilder {
         const elevLeft = elev.x - elevW * 0.5;
         const elevTopY = elev.y - elevH;
 
-        // Gaine verticale de l'ascenseur limitée à la hauteur fixe du hub (720px)
         const shaftG = s.add.graphics();
         const shaftTop = floorOrder < getMaxFloorOrder() ? -40 : elevTopY - 24;
         const shaftBottom = floorOrder > 1 ? hubHeight + 40 : elev.y;
@@ -177,7 +316,6 @@ export class LevelBuilder {
             .moveTo(elevLeft + elevW - 8, shaftTop).lineTo(elevLeft + elevW - 8, shaftBottom)
             .strokePath();
 
-        // Câbles métalliques centraux
         shaftG.lineStyle(1.5, 0x94a3b8, 0.45)
             .beginPath()
             .moveTo(elev.x - 10, shaftTop).lineTo(elev.x - 10, elevTopY)
@@ -186,7 +324,6 @@ export class LevelBuilder {
 
         s.campaignDecorContainer.add(shaftG);
 
-        // Cabine d'ascenseur mobile (ancrée au sol elev.y)
         const cabin = s.add.container(elev.x, elev.y).setDepth(6);
         const cabinBg = s.add.graphics();
         cabinBg.fillStyle(0x0f172a, 0.92).fillRoundedRect(-elevW * 0.5, -elevH, elevW, elevH, 10);
@@ -206,7 +343,6 @@ export class LevelBuilder {
         s.elevatorCabin = cabin;
         s.elevatorCabinDisplay = floorDisplay;
 
-        // Paroi gris foncé autour de l'ascenseur lorsque les portes sont fermées
         const shaftMask = s.add.graphics().setPosition(elev.x, elev.y).setDepth(11.5);
         const span = 4000;
         const halfW = elevW * 0.5;
@@ -220,7 +356,6 @@ export class LevelBuilder {
         shaftMask.setVisible(startDoorsClosed);
         s.elevatorShaftMask = shaftMask;
 
-        // Portes coulissantes
         const doorContainer = s.add.container(elev.x, elev.y).setDepth(12);
         const doorW = (elevW - 12) * 0.5;
         const doorH = elevH - 26;
@@ -256,7 +391,6 @@ export class LevelBuilder {
             isClosed: startDoorsClosed
         };
 
-        // Écran de record uniquement si le niveau possède une map jouable
         if (hub.hasStage !== false && hub.recordScreen) {
             s.recordScreen = new RecordScreen(s, hub.recordScreen.x, hub.recordScreen.y, floorId);
             s.recordScreen.updateData(
@@ -266,7 +400,6 @@ export class LevelBuilder {
             );
         }
 
-        // Portail d'entrée vers le stage uniquement si le niveau possède une map
         if (hub.hasStage !== false && hub.entryX != null) {
             const gateTopY = 438;
             const gateBottomY = 580;
@@ -339,6 +472,7 @@ export class LevelBuilder {
 
     buildLevelEntities(level, progress) {
         const s = this.scene;
+        this._ensureBlockTextures();
         s.activeColliders = [];
         const sortedPlatforms = [...(level.platforms || [])].sort((a, b) => (a.z || 0) - (b.z || 0));
 
@@ -355,15 +489,16 @@ export class LevelBuilder {
                 s.activeColliders.push(p);
             } else if (p.type === 'trampoline') {
                 const slimeVis = this.createRotatedTrampoline(p);
+                const baseY = -p.height / 2;
                 s.activeColliders.push({
                     ...p,
                     _onBounce: () => {
                         s.tweens.killTweensOf(slimeVis);
-                        slimeVis.y = 4;
-                        slimeVis.scaleY = 0.76;
+                        slimeVis.y = baseY + 2;
+                        slimeVis.scaleY = 0.72;
                         s.tweens.add({
                             targets: slimeVis,
-                            y: 0,
+                            y: baseY,
                             scaleY: 1,
                             duration: 280,
                             ease: 'Elastic.easeOut'
@@ -398,111 +533,385 @@ export class LevelBuilder {
     }
 
     createRotatedBlock(p) {
-        const { g, hw, hh } = this._createPlatformGraphics(p);
-        g.fillStyle(0x180408, 0.28).fillRoundedRect(-hw + 3, -hh + 5, p.width, p.height, 8);
-        g.fillStyle(0x9c6234, 1).fillRoundedRect(-hw, -hh, p.width, p.height, 8);
-        g.fillStyle(0xc08552, 1).fillRoundedRect(-hw, -hh, p.width, Math.min(20, p.height), { tl: 8, tr: 8, bl: 3, br: 3 });
-        g.fillStyle(0xe6b88a, 0.7).fillRect(-hw + 4, -hh + 2, Math.max(0, p.width - 8), 3.5);
-        g.lineStyle(2.5, 0x29170b, 1).strokeRoundedRect(-hw, -hh, p.width, p.height, 8);
+        const { container, g, hw, hh } = this._createPlatformGraphics(p);
+        const r = Math.min(8, hw * 0.5, hh * 0.5);
+        const extrude = Math.min(8, p.height * 0.24);
+        const frontH = Math.max(4, p.height - extrude);
+        const rBot = Math.min(r, 4);
+
+        // Ombre portée douce + tranche inférieure en bois sombre (relief 3D)
+        g.fillStyle(0x090206, 0.36).fillRoundedRect(-hw + 3, -hh + 5, p.width, p.height, r);
+        g.fillStyle(0x4d2812, 1).fillRoundedRect(-hw, -hh, p.width, p.height, r);
+
+        // Face principale acajou chaud
+        g.fillStyle(0x874e28, 1).fillRoundedRect(-hw, -hh, p.width, frontH, { tl: r, tr: r, bl: rBot, br: rBot });
+        const upperH = Math.min(20, frontH * 0.58);
+        if (upperH >= 3) {
+            g.fillStyle(0xa86839, 0.92).fillRoundedRect(-hw, -hh, p.width, upperH, { tl: r, tr: r, bl: Math.min(2, r), br: Math.min(2, r) });
+        }
+
+        // Texture de planches en bois (inset 3px = reste strictement dans les coins arrondis)
+        if (p.width >= 24 && p.height >= 18) {
+            const tileTop = -hh + 3;
+            const tileBottom = Math.max(tileTop + 8, hh - 3 - extrude * 0.4);
+            const tileH = tileBottom - tileTop;
+            const tileCy = (tileTop + tileBottom) * 0.5;
+            const ts = this.scene.add.tileSprite(0, tileCy, p.width - 6, tileH, 'block_wood_tile')
+                .setAlpha(0.75);
+            container.add(ts);
+        }
+
+        const topG = this.scene.add.graphics();
+        container.add(topG);
+
+        // Corniche supérieure biseautée + liseré laiton/or casino
+        const deckH = Math.min(8, Math.max(4, p.height * 0.25));
+        const deckR = Math.max(1, r - 1);
+        topG.fillStyle(0xd99b5e, 0.96).fillRoundedRect(-hw + 1, -hh + 1, Math.max(2, p.width - 2), deckH, {
+            tl: deckR,
+            tr: deckR,
+            bl: Math.min(2, deckR),
+            br: Math.min(2, deckR)
+        });
+        const hiPad = Math.max(4, r * 0.7);
+        if (p.width > hiPad * 2 + 4) {
+            topG.fillStyle(0xfef3c7, 0.74).fillRoundedRect(-hw + hiPad, -hh + 2, p.width - hiPad * 2, Math.min(2.5, deckH * 0.45), 1);
+        }
+        if (p.height >= 20) {
+            topG.fillStyle(0xfbbf24, 0.44).fillRect(-hw + 3, -hh + deckH + 1, Math.max(0, p.width - 6), 1.5);
+        }
+
+        // Rivets en laiton (coins + espacement plafonné pour les grandes plateformes)
+        const drawRivet = (rx, ry) => {
+            topG.fillStyle(0x291509, 0.75).fillCircle(rx, ry + 0.8, 2.4);
+            topG.fillStyle(0xd97706, 1).fillCircle(rx, ry, 2.1);
+            topG.fillStyle(0xfef08a, 0.85).fillCircle(rx - 0.6, ry - 0.6, 0.8);
+        };
+        if (p.width >= 44 && p.height >= 24) {
+            const rxOff = Math.min(10, hw - 6);
+            const ryTop = -hh + deckH + 6;
+            const ryBot = hh - Math.max(6, extrude + 4);
+            drawRivet(-hw + rxOff, ryTop);
+            drawRivet(hw - rxOff, ryTop);
+            if (p.height >= 48 && ryBot > ryTop + 12) {
+                drawRivet(-hw + rxOff, ryBot);
+                drawRivet(hw - rxOff, ryBot);
+            }
+            if (p.width >= 200) {
+                const span = p.width - rxOff * 2;
+                const midCount = Math.min(14, Math.floor(span / 160));
+                for (let i = 1; i <= midCount; i++) {
+                    const rx = -hw + rxOff + (span * i) / (midCount + 1);
+                    drawRivet(rx, ryTop);
+                }
+            }
+        }
+
+        // Liseré interne lumineux + contour encre net
+        if (p.width >= 10 && p.height >= 10) {
+            topG.lineStyle(1, 0xfde68a, 0.22).strokeRoundedRect(-hw + 2, -hh + 2, p.width - 4, p.height - 4, Math.max(1, r - 1.5));
+        }
+        topG.lineStyle(2.5, 0x1c0d05, 1).strokeRoundedRect(-hw, -hh, p.width, p.height, r);
     }
 
     createRotatedSpikes(p) {
         const { g, hw, hh } = this._createPlatformGraphics(p);
-        const count = Math.max(1, Math.floor(p.width / 18));
+        const baseH = Math.max(7, Math.min(16, p.height * 0.24));
+        const count = Math.min(48, Math.max(1, Math.round(p.width / 22)));
         const step = p.width / count;
 
-        g.fillStyle(0x1e293b, 1).fillRect(-hw, hh - 6, p.width, 6);
+        // Lames d'acier forgé facettées avec pointes de danger peintes
         for (let i = 0; i < count; i++) {
             const x1 = -hw + i * step;
-            const y1 = hh - 5;
+            const y1 = hh - baseH + 1;
             const x2 = x1 + step * 0.5;
             const y2 = -hh;
             const x3 = x1 + step;
+            const hBlade = y1 - y2;
 
-            g.fillStyle(0xe2e8f0, 1).fillTriangle(x1, y1, x2, y2, x3, y1);
-            g.fillStyle(0x94a3b8, 0.75).fillTriangle((x1 + x3) * 0.5, y1, x2, y2, x3, y1);
-            g.lineStyle(2, 0x18181b, 1).strokeTriangle(x1, y1, x2, y2, x3, y1);
+            // Ombre décalée de la lame
+            g.fillStyle(0x090d16, 0.35).fillTriangle(x1 + 2, y1, x2 + 2, y2 + 2, x3 + 2, y1);
+
+            // Facette gauche claire / facette droite ombrée
+            g.fillStyle(0xf1f5f9, 1).fillTriangle(x1, y1, x2, y2, x2, y1);
+            g.fillStyle(0x94a3b8, 1).fillTriangle(x2, y1, x2, y2, x3, y1);
+
+            // Assombrissement métallique près de la base
+            const baseShadeY = y1 - hBlade * 0.26;
+            const shadeHalf = step * 0.37;
+            g.fillStyle(0x475569, 0.36);
+            g.beginPath()
+                .moveTo(x1, y1).lineTo(x2 - shadeHalf, baseShadeY).lineTo(x2 + shadeHalf, baseShadeY).lineTo(x3, y1)
+                .closePath().fillPath();
+
+            // Pointe de sécurité rouge-carmin
+            const tipRatio = 0.24;
+            const tipY = y2 + hBlade * tipRatio;
+            const tipHalf = step * 0.5 * tipRatio;
+            g.fillStyle(0xfb7185, 1).fillTriangle(x2 - tipHalf, tipY, x2, y2, x2, tipY);
+            g.fillStyle(0xe11d48, 1).fillTriangle(x2, tipY, x2, y2, x2 + tipHalf, tipY);
+
+            // Reflet rasoir sur l'arête gauche
+            g.lineStyle(1.3, 0xffffff, 0.85).beginPath().moveTo(x1 + 1.5, y1 - 1).lineTo(x2, y2 + 1.5).strokePath();
+
+            // Contour encre
+            g.lineStyle(2, 0x0f172a, 1).strokeTriangle(x1, y1, x2, y2, x3, y1);
         }
+
+        // Socle industriel rayé noir/ambre
+        const baseTop = hh - baseH;
+        const baseR = { tl: 2, tr: 2, bl: Math.min(4, baseH * 0.5), br: Math.min(4, baseH * 0.5) };
+        g.fillStyle(0x18181b, 1).fillRoundedRect(-hw, baseTop, p.width, baseH, baseR);
+
+        if (p.width >= 16 && baseH >= 7) {
+            const stripeCount = Math.min(36, Math.max(2, Math.floor(p.width / 16)));
+            const stripeStep = p.width / stripeCount;
+            g.fillStyle(0xf59e0b, 0.78);
+            for (let i = 0; i < stripeCount; i++) {
+                const sx = -hw + i * stripeStep + 2;
+                const sw = Math.min(6, stripeStep * 0.48);
+                g.fillRect(sx, baseTop + 3.5, sw, Math.max(2, baseH - 5.5));
+            }
+        }
+
+        // Rail supérieur acier brossé + contour
+        g.fillStyle(0x64748b, 0.9).fillRect(-hw + 1, baseTop + 1, Math.max(0, p.width - 2), 2);
+        g.lineStyle(2, 0x09090b, 1).strokeRoundedRect(-hw, baseTop, p.width, baseH, baseR);
     }
 
     createRotatedTrampoline(p) {
         const { container, g, hw, hh } = this._createPlatformGraphics(p);
-        g.fillStyle(0x180408, 0.28).fillRoundedRect(-hw + 3, -hh + 5, p.width, p.height, 9);
-        g.fillStyle(0x5b21b6, 1).fillRoundedRect(-hw, -hh, p.width, p.height, 9);
-        g.fillStyle(0x7c3aed, 0.92).fillRoundedRect(-hw + 3, -hh + 3, Math.max(0, p.width - 6), Math.max(4, p.height - 6), 7);
+        const r = Math.min(10, hw * 0.5, hh * 0.5);
 
-        g.fillStyle(0xc4b5fd, 0.35);
-        for (let bx = -hw + 16; bx < hw - 14; bx += 28) {
-            const r = 2.5 + (Math.abs(Math.round(bx)) % 3);
-            g.fillCircle(bx, 2, r);
-            if (p.height > 24) g.fillCircle(bx + 10, -3, r * 0.75);
+        // Aura néon violet + ombre portée
+        g.fillStyle(0xa855f7, 0.14).fillRoundedRect(-hw - 3, -hh - 2, p.width + 6, p.height + 6, r + 2);
+        g.fillStyle(0x12031f, 0.36).fillRoundedRect(-hw + 3, -hh + 5, p.width, p.height, r);
+
+        // Corps gélatineux violet profond à lumineux
+        g.fillStyle(0x4c1d95, 1).fillRoundedRect(-hw, -hh, p.width, p.height, r);
+        const innerR = Math.max(1, r - 2);
+        if (p.width > 5 && p.height > 5) {
+            g.fillStyle(0x6d28d9, 0.96).fillRoundedRect(-hw + 2.5, -hh + 2.5, p.width - 5, p.height - 5, innerR);
+            const glowH = Math.max(4, (p.height - 6) * 0.45);
+            g.fillStyle(0x8b5cf6, 0.55).fillRoundedRect(-hw + 3, -hh + 3, Math.max(2, p.width - 6), glowH, innerR);
         }
 
-        const slimeVis = this.scene.add.graphics();
-        const slimeH = Math.min(13, p.height * 0.5);
-        slimeVis.fillStyle(0xa855f7, 1).fillRoundedRect(-hw, -hh, p.width, slimeH, { tl: 9, tr: 9, bl: 4, br: 4 });
+        // Texture de bulles suspendues (performante même sur les grands trampolines)
+        if (p.width >= 24 && p.height >= 24) {
+            const ts = this.scene.add.tileSprite(0, 0, p.width - 6, p.height - 6, 'block_slime_tile')
+                .setAlpha(0.88);
+            container.add(ts);
+        }
 
-        for (let dx = -hw + 12; dx < hw - 12; dx += 20) {
-            const dripLen = 5 + ((Math.abs(Math.round(dx)) * 5) % 8);
-            if (slimeH + dripLen < p.height + 4) {
-                slimeVis.fillRoundedRect(dx - 3.5, -hh + slimeH - 2, 7, dripLen, 3.5);
+        // Nappe de slime supérieure (ancrée en haut à -hh pour un squash propre sur toutes tailles)
+        const slimeVis = this.scene.add.graphics().setPosition(0, -hh);
+        const slimeH = Math.min(14, Math.max(7, p.height * 0.36));
+        const capR = { tl: r, tr: r, bl: Math.min(4, slimeH * 0.4), br: Math.min(4, slimeH * 0.4) };
+
+        slimeVis.fillStyle(0x3b0764, 0.38).fillRoundedRect(-hw + 2, 2.5, Math.max(2, p.width - 4), slimeH, capR);
+        slimeVis.fillStyle(0xa855f7, 1).fillRoundedRect(-hw, 0, p.width, slimeH, capR);
+        slimeVis.fillStyle(0xc084fc, 0.95).fillRoundedRect(-hw + 1.5, 1, Math.max(2, p.width - 3), Math.max(3, slimeH * 0.56), {
+            tl: Math.max(1, r - 1),
+            tr: Math.max(1, r - 1),
+            bl: Math.min(3, r),
+            br: Math.min(3, r)
+        });
+
+        // Gouttes organiques plafonnées avec micro-reflet sur la pointe
+        const dripPad = Math.max(8, r + 2);
+        if (p.width > dripPad * 2 + 8) {
+            const maxDrips = 36;
+            const span = p.width - dripPad * 2;
+            const step = Math.max(22, span / maxDrips);
+            for (let dx = -hw + dripPad; dx <= hw - dripPad; dx += step) {
+                const seed = this._hash(p.x, p.y, Math.round(dx));
+                const dripLen = 4 + Math.round(seed * 9);
+                if (slimeH + dripLen < p.height - 2) {
+                    const dw = 6 + (seed > 0.6 ? 2 : 0);
+                    slimeVis.fillStyle(0x3b0764, 0.25).fillRoundedRect(dx - dw * 0.5, slimeH - 1, dw, dripLen + 1.5, dw * 0.5);
+                    slimeVis.fillStyle(0xa855f7, 1).fillRoundedRect(dx - dw * 0.5, slimeH - 2, dw, dripLen, dw * 0.5);
+                    slimeVis.fillStyle(0xf3e8ff, 0.65).fillCircle(dx - dw * 0.16, slimeH + dripLen - 4.5, 1.2);
+                }
             }
         }
-        slimeVis.fillStyle(0xf3e8ff, 0.72).fillRoundedRect(-hw + 6, -hh + 2.5, Math.max(0, p.width - 12), 3, 2);
+
+        // Reflets gélifiés brillants en haut de la nappe
+        const hiPad = Math.max(6, r * 0.8);
+        if (p.width > hiPad * 2 + 6) {
+            slimeVis.fillStyle(0xf5f3ff, 0.82).fillRoundedRect(-hw + hiPad, 2.5, p.width - hiPad * 2, Math.min(3, slimeH * 0.26), 1.5);
+            if (p.width >= 60) {
+                slimeVis.fillStyle(0xffffff, 0.9).fillCircle(-hw + hiPad + 4, 4, 1.4);
+            }
+        }
         container.add(slimeVis);
 
-        g.lineStyle(2.5, 0x2e1065, 1).strokeRoundedRect(-hw, -hh, p.width, p.height, 9);
+        // Chevrons directionnels de rebond + contour net par-dessus
+        const topG = this.scene.add.graphics();
+        if (p.width >= 76 && p.height >= 36) {
+            const chevCount = Math.min(10, Math.max(1, Math.floor((p.width - 40) / 90)));
+            const span = p.width - 40;
+            const cy = Math.min(hh - 14, slimeH * 0.5 + 10);
+            topG.lineStyle(2.5, 0xf3e8ff, 0.38);
+            for (let i = 0; i < chevCount; i++) {
+                const cx = -hw + 20 + (span * (i + 0.5)) / chevCount;
+                topG.beginPath()
+                    .moveTo(cx - 8, cy + 4).lineTo(cx, cy - 4).lineTo(cx + 8, cy + 4)
+                    .strokePath();
+            }
+        }
+        if (p.width >= 10 && p.height >= 10) {
+            topG.lineStyle(1.2, 0xd8b4fe, 0.32).strokeRoundedRect(-hw + 2, -hh + 2, p.width - 4, p.height - 4, Math.max(1, r - 1.5));
+        }
+        topG.lineStyle(2.5, 0x1e0945, 1).strokeRoundedRect(-hw, -hh, p.width, p.height, r);
+        container.add(topG);
+
         return slimeVis;
     }
 
     createRotatedIce(p) {
-        const { g, hw, hh } = this._createPlatformGraphics(p);
-        g.fillStyle(0x0284c7, 0.92).fillRoundedRect(-hw, -hh, p.width, p.height, 8);
-        g.fillStyle(0x38bdf8, 0.85).fillRoundedRect(-hw + 2, -hh + 2, Math.max(0, p.width - 4), Math.max(4, p.height - 6), 6);
-        g.fillStyle(0xe0f2fe, 0.95).fillRoundedRect(-hw, -hh, p.width, Math.min(8, p.height * 0.35), { tl: 8, tr: 8, bl: 2, br: 2 });
+        const { container, g, hw, hh } = this._createPlatformGraphics(p);
+        const r = Math.min(8, hw * 0.5, hh * 0.5);
 
-        g.fillStyle(0xffffff, 0.45);
-        for (let sx = -hw + 14; sx < hw - 20; sx += 44) {
-            g.beginPath()
-                .moveTo(sx, -hh + 4).lineTo(sx + 10, -hh + 4)
-                .lineTo(sx + 2, hh - 4).lineTo(sx - 8, hh - 4)
-                .closePath().fillPath();
+        // Ombre froide + volume glaciaire bleu profond -> cyan lumineux
+        g.fillStyle(0x04121f, 0.34).fillRoundedRect(-hw + 3, -hh + 5, p.width, p.height, r);
+        g.fillStyle(0x0369a1, 0.96).fillRoundedRect(-hw, -hh, p.width, p.height, r);
+        if (p.width > 5 && p.height > 5) {
+            const innerR = Math.max(1, r - 2);
+            g.fillStyle(0x0ea5e9, 0.92).fillRoundedRect(-hw + 2.5, -hh + 2.5, p.width - 5, p.height - 5, innerR);
+            g.fillStyle(0x38bdf8, 0.65).fillRoundedRect(-hw + 3, -hh + 3, Math.max(2, p.width - 6), Math.max(4, (p.height - 6) * 0.42), innerR);
         }
-        g.lineStyle(2.4, 0x0c4a6e, 1).strokeRoundedRect(-hw, -hh, p.width, p.height, 8);
+
+        // Texture de facettes cristallines (ultra légère même sur les murs 10 000 px)
+        if (p.width >= 24 && p.height >= 20) {
+            const ts = this.scene.add.tileSprite(0, 0, p.width - 6, p.height - 6, 'block_ice_tile')
+                .setAlpha(0.92);
+            container.add(ts);
+        }
+
+        const topG = this.scene.add.graphics();
+        container.add(topG);
+
+        // Reflets diagonaux larges façon verre poli (plafonnés et confinés dans le bloc)
+        if (p.width >= 36 && p.height >= 20) {
+            const maxGlares = 12;
+            const span = p.width - 28;
+            const step = Math.max(76, span / maxGlares);
+            const slant = Math.min(18, (p.height - 8) * 0.35);
+            topG.fillStyle(0xffffff, 0.24);
+            for (let gx = -hw + 14; gx + slant + 10 < hw - 8; gx += step) {
+                topG.beginPath()
+                    .moveTo(gx + slant, -hh + 3).lineTo(gx + slant + 11, -hh + 3)
+                    .lineTo(gx + 11, hh - 3).lineTo(gx, hh - 3)
+                    .closePath().fillPath();
+            }
+        }
+
+        // Croûte de givre neigeux supérieure + petits glaçons (plafonnés)
+        const crustH = Math.min(10, Math.max(5, p.height * 0.26));
+        const crustR = { tl: r, tr: r, bl: Math.min(2, r), br: Math.min(2, r) };
+        topG.fillStyle(0x0284c7, 0.36).fillRoundedRect(-hw + 1, -hh + 2, Math.max(2, p.width - 2), crustH + 1.5, crustR);
+        topG.fillStyle(0xe0f2fe, 0.96).fillRoundedRect(-hw, -hh, p.width, crustH, crustR);
+        topG.fillStyle(0xffffff, 0.9).fillRoundedRect(-hw + 2, -hh + 1.5, Math.max(0, p.width - 4), Math.min(3, crustH * 0.44), 1.5);
+
+        if (p.height >= 28 && p.width >= 32) {
+            const span = p.width - 18;
+            const step = Math.max(24, span / 36);
+            topG.fillStyle(0xe0f2fe, 0.88);
+            for (let ix = -hw + 9; ix <= hw - 9; ix += step) {
+                const seed = this._hash(p.x, p.y, Math.round(ix));
+                const icicleH = 4 + Math.round(seed * 7);
+                if (crustH + icicleH < p.height - 4) {
+                    topG.fillTriangle(ix - 4, -hh + crustH - 1, ix + 4, -hh + crustH - 1, ix, -hh + crustH + icicleH);
+                }
+            }
+        }
+
+        // Liseré de givre brillant + contour bleu arctique
+        if (p.width >= 10 && p.height >= 10) {
+            topG.lineStyle(1.4, 0xf0f9ff, 0.52).strokeRoundedRect(-hw + 2, -hh + 2, p.width - 4, p.height - 4, Math.max(1, r - 1.5));
+        }
+        topG.lineStyle(2.5, 0x082f49, 1).strokeRoundedRect(-hw, -hh, p.width, p.height, r);
     }
 
     createRotatedChocolate(p) {
-        const { g, hw, hh } = this._createPlatformGraphics(p);
-        g.fillStyle(0x180408, 0.3).fillRoundedRect(-hw + 3, -hh + 5, p.width, p.height, 8);
-        g.fillStyle(0x2d0e06, 1).fillRoundedRect(-hw, -hh, p.width, p.height, 8);
-        g.fillStyle(0x4e1c0d, 1).fillRoundedRect(-hw + 2, -hh + 2, Math.max(0, p.width - 4), Math.max(4, p.height - 4), 6);
+        const { container, g, hw, hh } = this._createPlatformGraphics(p);
+        const r = Math.min(8, hw * 0.5, hh * 0.5);
 
-        const tileW = 28;
-        const padX = 6;
-        const innerTop = -hh + 11;
-        const innerH = Math.max(6, p.height - 16);
+        // Ombre espresso + coque chocolat noir / lait
+        g.fillStyle(0x100402, 0.38).fillRoundedRect(-hw + 3, -hh + 5, p.width, p.height, r);
+        g.fillStyle(0x240a04, 1).fillRoundedRect(-hw, -hh, p.width, p.height, r);
+        if (p.width > 5 && p.height > 5) {
+            g.fillStyle(0x4a1a0c, 1).fillRoundedRect(-hw + 2.5, -hh + 2.5, p.width - 5, p.height - 5, Math.max(1, r - 2));
+        }
 
-        if (p.height >= 22) {
-            for (let tx = -hw + padX; tx < hw - padX - 10; tx += tileW) {
-                const wCell = Math.min(tileW - 4, hw - padX - tx);
-                if (wCell <= 6) continue;
-                g.fillStyle(0x240a04, 0.9).fillRoundedRect(tx, innerTop, wCell, innerH, 3);
-                g.fillStyle(0x632613, 1).fillRoundedRect(tx + 2, innerTop + 2, Math.max(2, wCell - 4), Math.max(2, innerH - 4), 2);
-                g.fillStyle(0x8c3b1e, 0.65).fillRect(tx + 2, innerTop + 2, Math.max(2, wCell - 4), 2);
+        // Carrés moulés biseautés : tileSprite sur les grands blocs, cellules vectorielles sur les fins/petits
+        if (p.width >= 48 && p.height >= 48) {
+            const ts = this.scene.add.tileSprite(0, 0, p.width - 6, p.height - 6, 'block_choco_tile')
+                .setAlpha(0.95);
+            container.add(ts);
+        } else if (p.width >= 20 && p.height >= 20) {
+            const padX = 5;
+            const innerTop = -hh + 8;
+            const innerH = Math.max(6, p.height - 13);
+            const span = p.width - padX * 2;
+            const count = Math.min(32, Math.max(1, Math.round(span / 28)));
+            const cellStep = span / count;
+
+            for (let i = 0; i < count; i++) {
+                const tx = -hw + padX + i * cellStep;
+                const wCell = Math.max(4, cellStep - 3);
+                g.fillStyle(0x240a04, 0.92).fillRoundedRect(tx, innerTop, wCell, innerH, 3);
+                g.fillStyle(0x6e2b16, 1).fillRoundedRect(tx + 1.5, innerTop + 1.5, Math.max(2, wCell - 3), Math.max(2, innerH - 3), 2);
+                g.fillStyle(0x521d0d, 1).fillRoundedRect(tx + 3, innerTop + 3, Math.max(1, wCell - 6), Math.max(1, innerH - 6), 1.5);
+                g.fillStyle(0x9c4524, 0.68).fillRect(tx + 2, innerTop + 1.5, Math.max(1, wCell - 4), 1.8);
             }
         }
 
-        const glazeH = Math.min(12, p.height * 0.45);
-        g.fillStyle(0x6b2814, 1).fillRoundedRect(-hw, -hh, p.width, glazeH, { tl: 8, tr: 8, bl: 3, br: 3 });
+        const topG = this.scene.add.graphics();
+        container.add(topG);
 
-        for (let dx = -hw + 14; dx < hw - 14; dx += 24) {
-            const dripH = 4 + ((Math.abs(Math.round(dx)) * 7) % 7);
-            if (glazeH + dripH < p.height - 2) {
-                g.fillRoundedRect(dx - 4, -hh + glazeH - 2, 8, dripH, 4);
+        // Glaçage ganache brillant et coulures 3D ombrées (plafonnées)
+        const glazeH = Math.min(13, Math.max(6, p.height * 0.34));
+        const glazeR = { tl: r, tr: r, bl: Math.min(3, r), br: Math.min(3, r) };
+        topG.fillStyle(0x1c0703, 0.48).fillRoundedRect(-hw + 1, -hh + 2.5, Math.max(2, p.width - 2), glazeH + 1, glazeR);
+        topG.fillStyle(0x6b2814, 1).fillRoundedRect(-hw, -hh, p.width, glazeH, glazeR);
+        topG.fillStyle(0x8d3b1e, 0.9).fillRoundedRect(-hw + 1.5, -hh + 1, Math.max(2, p.width - 3), Math.max(3, glazeH * 0.56), {
+            tl: Math.max(1, r - 1),
+            tr: Math.max(1, r - 1),
+            bl: Math.min(2, r),
+            br: Math.min(2, r)
+        });
+
+        const dripPad = Math.max(9, r + 2);
+        if (p.width > dripPad * 2 + 8) {
+            const span = p.width - dripPad * 2;
+            const step = Math.max(24, span / 34);
+            for (let dx = -hw + dripPad; dx <= hw - dripPad; dx += step) {
+                const seed = this._hash(p.x, p.y, Math.round(dx));
+                const dripH = 4 + Math.round(seed * 8);
+                if (glazeH + dripH < p.height - 2) {
+                    const dw = 7 + (seed > 0.65 ? 2 : 0);
+                    topG.fillStyle(0x1c0703, 0.42).fillRoundedRect(dx - dw * 0.5, -hh + glazeH - 0.5, dw, dripH + 1.5, dw * 0.5);
+                    topG.fillStyle(0x6b2814, 1).fillRoundedRect(dx - dw * 0.5, -hh + glazeH - 2, dw, dripH, dw * 0.5);
+                    topG.fillStyle(0xf59e0b, 0.42).fillCircle(dx - dw * 0.16, -hh + glazeH + dripH - 4.5, 1.3);
+                }
             }
         }
-        g.fillStyle(0xd97706, 0.42).fillRoundedRect(-hw + 6, -hh + 2.5, Math.max(0, p.width - 12), 2.8, 2);
-        g.lineStyle(2.5, 0x180804, 1).strokeRoundedRect(-hw, -hh, p.width, p.height, 8);
+
+        // Reflets ambre/crème satinés
+        const hiPad = Math.max(6, r * 0.8);
+        if (p.width > hiPad * 2 + 6) {
+            topG.fillStyle(0xf59e0b, 0.36).fillRoundedRect(-hw + hiPad, -hh + 2.5, p.width - hiPad * 2, Math.min(2.6, glazeH * 0.25), 1.3);
+            if (p.width >= 56) {
+                topG.fillStyle(0xfef3c7, 0.55).fillRoundedRect(-hw + hiPad + 4, -hh + 2.8, Math.min(24, p.width * 0.18), 1.5, 0.8);
+            }
+        }
+
+        // Liseré interne chaud + contour cacao net
+        if (p.width >= 10 && p.height >= 10) {
+            topG.lineStyle(1.1, 0xd97706, 0.24).strokeRoundedRect(-hw + 2, -hh + 2, p.width - 4, p.height - 4, Math.max(1, r - 1.5));
+        }
+        topG.lineStyle(2.5, 0x160703, 1).strokeRoundedRect(-hw, -hh, p.width, p.height, r);
     }
 
     createGoalPortal(goal) {
