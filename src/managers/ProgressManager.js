@@ -354,6 +354,26 @@ export class ProgressManager {
         return Math.round(runGold * mult * 100) / 100;
     }
 
+    getTotalGoldPerSecond() {
+        let totalPerSec = 0;
+        for (let i = 0; i < ALL_LEVEL_IDS.length; i++) {
+            const id = ALL_LEVEL_IDS[i];
+            const st = this.levelStates[id];
+            if (!st) continue;
+            const bestTimeMs = st.bestTimeMs;
+            const rec = st.bestRunRecording;
+            if (!bestTimeMs || bestTimeMs <= 0 || !Array.isArray(rec) || rec.length === 0) {
+                continue;
+            }
+            const count = this.getCloneCount(id);
+            if (count <= 0) continue;
+            const rewardPerLoop = this.getCloneGoldPerRun(id);
+            const runTimeSec = bestTimeMs / 1000;
+            totalPerSec += (count * rewardPerLoop) / runTimeSec;
+        }
+        return totalPerSec;
+    }
+
     getBestTimeMs(levelId = 1) {
         return this.ensureLevelState(levelId).bestTimeMs;
     }

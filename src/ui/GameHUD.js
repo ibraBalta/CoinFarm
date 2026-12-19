@@ -42,6 +42,10 @@ export class GameHUD {
         this._onGameOut = null;
         this._timerHiddenByPlayer = false;
 
+        this._goldTooltipVisible = false;
+        this._goldTooltipW = 168;
+        this._goldTooltipH = 74;
+
         this._activeFxObjects = new Set();
         this._activeFxTweens = new Set();
         this._rollingGold = null;
@@ -115,7 +119,114 @@ export class GameHUD {
             resolution: TEXT_RESOLUTION
         }).setOrigin(0, 0.5);
 
-        this.goldHudContainer.add([this.goldBg, coinIcon, this.goldValueText]);
+        this.goldHitZone = s.add.zone(46, 22, 92, 44)
+            .setScrollFactor(0)
+            .setInteractive({ useHandCursor: true });
+
+        this.goldTooltipContainer = s.add.container(0, 52).setVisible(false);
+        this.goldTooltipBg = s.add.graphics();
+
+        const labelStyle = {
+            fontFamily: 'system-ui, -apple-system, sans-serif',
+            fontSize: '12px',
+            fontWeight: '700',
+            color: '#94a3b8',
+            resolution: TEXT_RESOLUTION
+        };
+        const valueStyle = {
+            fontFamily: 'system-ui, -apple-system, sans-serif',
+            fontSize: '12px',
+            fontWeight: '900',
+            color: '#fef08a',
+            resolution: TEXT_RESOLUTION
+        };
+
+        this.goldRateLabels = [
+            s.add.text(12, 16, '/ sec', labelStyle).setOrigin(0, 0.5),
+            s.add.text(12, 37, '/ min', labelStyle).setOrigin(0, 0.5),
+            s.add.text(12, 58, '/ hour', labelStyle).setOrigin(0, 0.5)
+        ];
+
+        this.goldRateSecText = s.add.text(this._goldTooltipW - 12, 16, '0', valueStyle).setOrigin(1, 0.5);
+        this.goldRateMinText = s.add.text(this._goldTooltipW - 12, 37, '0', valueStyle).setOrigin(1, 0.5);
+        this.goldRateHourText = s.add.text(this._goldTooltipW - 12, 58, '0', valueStyle).setOrigin(1, 0.5);
+
+        this.goldTooltipContainer.add([
+            this.goldTooltipBg,
+            ...this.goldRateLabels,
+            this.goldRateSecText,
+            this.goldRateMinText,
+            this.goldRateHourText
+        ]);
+
+        const isTouchDevice = () => {
+            const deviceType = cgSDK.getDeviceType();
+            return deviceType === 'mobile' || deviceType === 'tablet';
+        };
+
+        this.goldHitZone.on('pointerover', () => {
+            if (!isTouchDevice()) {
+                this.setGoldTooltipVisible(true);
+            }
+        });
+
+        this.goldHitZone.on('pointerout', () => {
+            if (!isTouchDevice()) {
+                this.setGoldTooltipVisible(false);
+            }
+        });
+
+        this.goldHitZone.on('pointerdown', () => {
+            this.setGoldTooltipVisible(!this._goldTooltipVisible);
+        });
+
+        this.goldHudContainer.add([this.goldBg, coinIcon, this.goldValueText, this.goldHitZone, this.goldTooltipContainer]);
+        this.refreshGoldRates();
+    }
+
+    setGoldTooltipVisible(visible) {
+        const next = Boolean(visible);
+        this._goldTooltipVisible = next;
+        if (!this.goldTooltipContainer) return;
+        if (next) {
+            this.refreshGoldRates();
+        }
+        this.goldTooltipContainer.setVisible(next);
+    }
+
+    refreshGoldRates() {
+        if (!this.goldRateSecText?.active || !this.goldTooltipBg?.active) return;
+
+        const perSec = this.progress.getTotalGoldPerSecond ? this.progress.getTotalGoldPerSecond() : 0;
+        const perMin = perSec * 60;
+        const perHour = perSec * 3600;
+
+        this.goldRateSecText.setText(this._formatRate(perSec));
+        this.goldRateMinText.setText(this._formatRate(perMin));
+        this.goldRateHourText.setText(this._formatRate(perHour));
+
+        const maxValW = Math.max(
+            this.goldRateSecText.width,
+            this.goldRateMinText.width,
+            this.goldRateHourText.width
+        );
+        const w = Math.max(152, Math.ceil(78 + maxValW));
+        const h = this._goldTooltipH;
+        this._goldTooltipW = w;
+
+        this.goldRateSecText.setX(w - 12);
+        this.goldRateMinText.setX(w - 12);
+        this.goldRateHourText.setX(w - 12);
+
+        this.goldTooltipBg.clear();
+        this.goldTooltipBg.fillStyle(0x0a101d, 0.94).fillRoundedRect(0, 0, w, h, 10);
+        this.goldTooltipBg.lineStyle(1.5, 0xfbbf24, 0.78).strokeRoundedRect(0, 0, w, h, 10);
+    }
+
+    _formatRate(value) {
+        if (!Number.isFinite(value) || value <= 0) return '0';
+        if (value < 10) return (Math.round(value * 10) / 10).toString();
+        return formatGold(Math.round(value));
     }
 
     getGoldIconScreenPos() {
@@ -135,6 +246,13 @@ export class GameHUD {
             this.goldBg.clear();
             this.goldBg.fillStyle(0x0f172a, 0.88).fillRoundedRect(0, 0, pillW, 44, 12);
             this.goldBg.lineStyle(2, 0xfbbf24, 0.9).strokeRoundedRect(0, 0, pillW, 44, 12);
+            if (this.goldHitZone?.active) {
+                this.goldHitZone.setPosition(pillW * 0.5, 22);
+                this.goldHitZone.setSize(pillW, 44);
+                if (this.goldHitZone.input?.hitArea) {
+                    this.goldHitZone.input.hitArea.setSize(pillW, 44);
+                }
+            }
         }
     }
 
@@ -787,7 +905,10 @@ export class GameHUD {
         }
 
         this._onPointerMove = (pointer) => this._updateElevatorHover(pointer);
-        this._onGameOut = () => this._clearElevatorHover();
+        this._onGameOut = () => {
+            this._clearElevatorHover();
+            this.setGoldTooltipVisible(false);
+        };
         s.input.on('pointermove', this._onPointerMove);
         s.input.on('gameout', this._onGameOut);
 
@@ -1088,6 +1209,7 @@ export class GameHUD {
 
         const displayedGold = this._rollingGold !== null ? this._rollingGold : p.gold;
         this._updateGoldText(displayedGold);
+        this.refreshGoldRates();
 
         if (this.timerRecordText) {
             this.timerRecordText.setText(`BEST ${formatRunTime(p.getBestTimeMs(levelId))}`);
@@ -1113,7 +1235,13 @@ export class GameHUD {
         const ridingElevator = Boolean(this.scene.isRidingElevator);
         const inLevel = this.scene.inLevel;
 
-        if (this.goldHudContainer) this.goldHudContainer.setVisible(!editorOpen && !inLevel);
+        if (this.goldHudContainer) {
+            const showGold = !editorOpen && !inLevel;
+            this.goldHudContainer.setVisible(showGold);
+            if (!showGold && this._goldTooltipVisible) {
+                this.setGoldTooltipVisible(false);
+            }
+        }
         if (this.timerHudContainer) {
             const showTimer = !editorOpen && inLevel;
             this.timerHudContainer.setVisible(showTimer);
