@@ -11,6 +11,7 @@ import { LEVEL_7 } from '../levels/level7.js';
 import { LEVEL_8 } from '../levels/level8.js';
 import { LEVEL_9 } from '../levels/level9.js';
 import { LEVEL_10 } from '../levels/level10.js';
+import { LEVEL_11 } from '../levels/level11.js';
 import { LEVELS_6_TO_20 } from '../levels/level6to20.js';
 import { LEVEL_BONUS_1 } from '../levels/levelBonus1.js';
 import { cgSDK } from '../sdk/crazygames.js';
@@ -33,7 +34,7 @@ import { formatGold } from '../ui/RecordScreen.js';
 import { LevelEditor } from '../devtools/LevelEditor.js'; // DEVTOOL
 import { DevToolsPanel } from '../devtools/DevToolsPanel.js'; // DEVTOOL
 
-const TEXT_RESOLUTION = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
+const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 3));
 const REPLAY_SAMPLE_INTERVAL_MS = 40;
 
 const CAMERA_FOLLOW_OFFSET_X = -50;
@@ -53,6 +54,7 @@ export class GameScene extends Phaser.Scene {
             8: LEVEL_8,
             9: LEVEL_9,
             10: LEVEL_10,
+            11: LEVEL_11,
             bonus_1: LEVEL_BONUS_1,
             ...LEVELS_6_TO_20
         };
