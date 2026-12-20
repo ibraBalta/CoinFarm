@@ -292,38 +292,36 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         const dxL = bxL - axL;
         const dyL = byL - ayL;
 
+        // Candidats exacts pour la distance segment-AABB 2D :
+        // extrémités, intersections avec les 4 faces, projections des 4 coins
         let count = 0;
         T_CANDIDATES[count++] = 0;
-        T_CANDIDATES[count++] = 0.5;
         T_CANDIDATES[count++] = 1;
 
         if (Math.abs(dxL) > 1e-6) {
             const t1 = (-hw - axL) / dxL;
             const t2 = (hw - axL) / dxL;
-            if (t1 > 0 && t1 < 1) {
-                T_CANDIDATES[count++] = t1;
-                T_CANDIDATES[count++] = t1 * 0.5;
-                T_CANDIDATES[count++] = (t1 + 1) * 0.5;
-            }
-            if (t2 > 0 && t2 < 1) {
-                T_CANDIDATES[count++] = t2;
-                T_CANDIDATES[count++] = t2 * 0.5;
-                T_CANDIDATES[count++] = (t2 + 1) * 0.5;
-            }
+            if (t1 > 0 && t1 < 1) T_CANDIDATES[count++] = t1;
+            if (t2 > 0 && t2 < 1) T_CANDIDATES[count++] = t2;
         }
 
         if (Math.abs(dyL) > 1e-6) {
             const t3 = (-hh - ayL) / dyL;
             const t4 = (hh - ayL) / dyL;
-            if (t3 > 0 && t3 < 1) {
-                T_CANDIDATES[count++] = t3;
-                T_CANDIDATES[count++] = t3 * 0.5;
-                T_CANDIDATES[count++] = (t3 + 1) * 0.5;
-            }
-            if (t4 > 0 && t4 < 1) {
-                T_CANDIDATES[count++] = t4;
-                T_CANDIDATES[count++] = t4 * 0.5;
-                T_CANDIDATES[count++] = (t4 + 1) * 0.5;
+            if (t3 > 0 && t3 < 1) T_CANDIDATES[count++] = t3;
+            if (t4 > 0 && t4 < 1) T_CANDIDATES[count++] = t4;
+        }
+
+        const segLenSq = dxL * dxL + dyL * dyL;
+        if (segLenSq > 1e-6) {
+            const invLenSq = 1 / segLenSq;
+            for (let sxSign = -1; sxSign <= 1; sxSign += 2) {
+                for (let sySign = -1; sySign <= 1; sySign += 2) {
+                    const cornerX = sxSign * hw;
+                    const cornerY = sySign * hh;
+                    const tc = ((cornerX - axL) * dxL + (cornerY - ayL) * dyL) * invLenSq;
+                    if (tc > 0 && tc < 1) T_CANDIDATES[count++] = tc;
+                }
             }
         }
 
@@ -394,11 +392,12 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
             }
         }
 
+        const isCorner = insideT < 0 && Math.abs(nlx) > 0.02 && Math.abs(nly) > 0.02;
         const nx = nlx * cos - nly * sin;
         const ny = nlx * sin + nly * cos;
         const contactWorldY = cy + bestQx * sin + bestQy * cos;
 
-        return { nx, ny, penetration, contactWorldY };
+        return { nx, ny, penetration, contactWorldY, isCorner };
     }
 
     update(dtMs, input, platforms = [], worldWidth = 1280, onSpikeHit = null, onBlockHitFromBelow = null) {
@@ -488,11 +487,12 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
                 this.vx = this.dashDir * this.config.moveSpeed * 1.15;
             }
         } else {
-            // 1. Forces horizontales (Face supérieure : Sol / Pente)
+            // 1. Forces (Sol / Pente forte / Air)
             if (this.isGrounded) {
                 const slopeRad = Phaser.Math.DegToRad(this.surfaceSlopeDeg);
                 const slopeSin = Math.sin(slopeRad);
                 const slopeCos = Math.cos(slopeRad);
+                const slopeCosSq = slopeCos * slopeCos;
                 const downhill = this.surfaceDownhillDir;
 
                 if (this.surfaceType === 'chocolate') {
@@ -503,7 +503,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
                     if (moveDir !== 0) {
                         const targetVx = moveDir * referenceSpeed;
                         this.vx = Phaser.Math.Linear(this.vx, targetVx, 1 - Math.exp(-52 * dt));
-                        if (Math.random() < 0.08) {
+                        if (Math.random() < 0.08 * dt * 60) {
                             this.emitSurfaceDust(1, [0x4e1c0d, 0x8c3b1e]);
                         }
                     } else {
@@ -513,7 +513,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
                 } else if (this.surfaceType === 'ice') {
                     referenceSpeed = this.config.iceMaxRunSpeed;
 
-                    // Accélération gravitationnelle naturelle le long de la pente (sans plafond de vitesse)
+                    // Accélération gravitationnelle naturelle le long de la pente
                     if (this.surfaceSlopeDeg > 0.5) {
                         this.vx += downhill * (this.config.gravityY * slopeSin * slopeCos) * dt;
                     }
@@ -523,34 +523,34 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
                         const braking = Math.sign(this.vx) !== 0 && Math.sign(this.vx) !== moveDir;
 
                         if (braking) {
-                            // Course à contre-sens : freinage progressif contre l'inertie
-                            this.vx += moveDir * this.config.iceBrakeAccel * dt;
-                            if (Math.abs(this.vx) > 70 && Math.random() < 0.28) {
+                            // Freinage progressif contre l'inertie, atténué par l'inclinaison
+                            this.vx += moveDir * (this.config.iceBrakeAccel * Math.max(0.2, slopeCos)) * dt;
+                            if (Math.abs(this.vx) > 70 && Math.random() < 0.28 * dt * 60) {
                                 this.emitSurfaceDust(1, [0xbae6fd, 0xe0f2fe, 0xffffff]);
                             }
                         } else if (goingUphill) {
-                            // Remontée progressive une fois le freinage terminé
-                            const climbCap = this.config.moveSpeed * 0.88;
+                            // Remontée atténuée par l'inclinaison (impossible de fuser sur forte pente)
+                            const climbCap = this.config.moveSpeed * 0.88 * slopeCos;
                             if (Math.abs(this.vx) < climbCap) {
-                                this.vx += moveDir * this.config.iceClimbAccel * dt;
+                                this.vx += moveDir * (this.config.iceClimbAccel * slopeCosSq) * dt;
                                 if (Math.sign(this.vx) === moveDir && Math.abs(this.vx) > climbCap) {
                                     this.vx = moveDir * climbCap;
                                 }
                             }
-                            if (Math.random() < 0.1) {
+                            if (Math.random() < 0.1 * dt * 60) {
                                 this.emitSurfaceDust(1, [0xbae6fd, 0xffffff]);
                             }
                         } else {
-                            // Poussée jusqu'à iceMaxRunSpeed ; au-delà, conservation totale de l'élan infini
+                            // Poussée jusqu'à iceMaxRunSpeed ; au-delà, conservation de l'élan
                             if (Math.abs(this.vx) < referenceSpeed) {
-                                this.vx += moveDir * this.config.iceRunAccel * dt;
+                                this.vx += moveDir * (this.config.iceRunAccel * slopeCos) * dt;
                                 if (Math.sign(this.vx) === moveDir && Math.abs(this.vx) > referenceSpeed) {
                                     this.vx = moveDir * referenceSpeed;
                                 }
                             } else if (this.surfaceSlopeDeg <= 0.5) {
                                 this.vx *= Math.exp(-0.05 * dt);
                             }
-                            if (Math.random() < 0.08) {
+                            if (Math.random() < 0.08 * dt * 60) {
                                 this.emitSurfaceDust(1, [0xbae6fd, 0xffffff]);
                             }
                         }
@@ -568,7 +568,6 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
 
                     if (underExternalForce) {
                         if (moveDir !== 0 && Math.sign(this.vx) !== 0 && Math.sign(this.vx) !== moveDir) {
-                            // Contre-braquage progressif sous force extérieure ou sortie de glace
                             const brakeAccel = this.config.groundAcceleration * 1.8;
                             const nextVx = this.vx + moveDir * brakeAccel * dt;
                             if (Math.sign(nextVx) !== Math.sign(this.vx)) {
@@ -596,29 +595,35 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
                     }
                 }
             } else if (this.isSteepSliding) {
-                const slopeRad = Phaser.Math.DegToRad(this.surfaceSlopeDeg);
-                const slopeSin = Math.sin(slopeRad);
-                const slopeCos = Math.cos(slopeRad);
-                const downhill = this.surfaceDownhillDir;
+                // Physique 1D tangentielle exacte : élimine la double gravité et la montée fusée
+                const tx = -this.groundNormal.y; // cos(θ) > 0, orienté vers la droite
+                const ty = this.groundNormal.x;  // ±sin(θ), positif si la pente descend à droite
                 const isIce = this.surfaceType === 'ice';
                 const gripFactor = isIce ? 1.0 : 0.82;
-                const slideAccel = this.config.gravityY * slopeSin * slopeCos * gripFactor;
 
-                this.vx += downhill * slideAccel * dt;
+                let vt = this.vx * tx + this.vy * ty;
+                vt += this.config.gravityY * ty * gripFactor * dt;
 
                 if (moveDir !== 0) {
-                    const braking = Math.sign(this.vx) !== 0 && Math.sign(this.vx) !== moveDir;
-                    const controlAccel = isIce
+                    const braking = Math.sign(vt) !== 0 && Math.sign(vt) !== moveDir;
+                    const baseAccel = isIce
                         ? (braking ? this.config.iceBrakeAccel : this.config.iceClimbAccel)
                         : 860;
-                    this.vx += moveDir * controlAccel * dt;
+                    vt += moveDir * (baseAccel * tx) * dt;
 
-                    if (isIce && braking && Math.abs(this.vx) > 70 && Math.random() < 0.28) {
+                    if (isIce && braking && Math.abs(vt) > 70 && Math.random() < 0.28 * dt * 60) {
                         this.emitSurfaceDust(1, [0xbae6fd, 0xe0f2fe, 0xffffff]);
                     }
                 } else if (!isIce) {
-                    this.vx *= Math.exp(-0.45 * dt);
+                    vt *= Math.exp(-0.45 * dt);
                 }
+
+                if (isIce && Number.isFinite(this.config.iceMaxSlideSpeed)) {
+                    vt = Phaser.Math.Clamp(vt, -this.config.iceMaxSlideSpeed, this.config.iceMaxSlideSpeed);
+                }
+
+                this.vx = vt * tx;
+                this.vy = vt * ty;
 
                 if (Math.abs(this.vx) > 20) {
                     this.hasExternalMomentum = true;
@@ -628,12 +633,12 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
                     ? this.config.moveSpeed * 0.65
                     : this.config.moveSpeed;
                 const underExternalForce = this.hasExternalMomentum || this.wallJumpTimerMs > 0 || Math.abs(this.vx) > maxAirControl;
+                const pushingBlockedWall = this.onWall && moveDir !== 0 && Math.sign(moveDir) === -Math.sign(this.wallNormalX);
 
                 if (moveDir !== 0) {
                     const counterSteering = Math.sign(this.vx) !== 0 && Math.sign(this.vx) !== moveDir;
 
                     if (underExternalForce && counterSteering) {
-                        // Contre-braquage progressif en l'air (trampoline, wall-jump, saut après glissade)
                         const brakeAccel = Math.max(900, this.config.airAcceleration * 1.15);
                         const nextVx = this.vx + moveDir * brakeAccel * dt;
                         if (Math.sign(nextVx) !== Math.sign(this.vx)) {
@@ -643,6 +648,11 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
                         } else {
                             this.vx = nextVx;
                         }
+                    } else if (pushingBlockedWall) {
+                        // Empêche d'injecter vx contre un mur/pente quasi verticale (supprime la montée fusée)
+                        this.hasExternalMomentum = false;
+                        this.wallJumpTimerMs = 0;
+                        this.vx = 0;
                     } else if (Math.sign(this.vx) === moveDir && Math.abs(this.vx) > maxAirControl) {
                         this.wallJumpTimerMs = 0;
                         this.vx *= Math.exp(-0.08 * dt);
@@ -661,7 +671,6 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
                         this.hasExternalMomentum = false;
                     }
                 } else if (this.hasExternalMomentum) {
-                    // Conserve la propulsion horizontale externe (trampoline, élan haute vitesse glace)
                     this.vx *= Math.exp(-0.22 * dt);
                     if (Math.abs(this.vx) < 2) {
                         this.vx = 0;
@@ -670,27 +679,25 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
                 } else if (this.wallJumpTimerMs > 0) {
                     // Courte impulsion initiale pour se décoller du mur lors d'un wall-jump neutre
                 } else {
-                    // Saut classique et fin de wall-jump : arrêt horizontal immédiat dès qu'on relâche la direction
                     this.vx = 0;
                     this.hasExternalMomentum = false;
                 }
             }
 
-            // 2. Gravité & Friction murale
+            // 2. Gravité & Friction murale (sautée en isSteepSliding car déjà appliquée le long de la tangente)
             this.applyWallFrictionAndGravity(dt, moveDir);
         }
 
-        // 3. Intégration de position
-        const onSurface = !this.isDashing && (prevGrounded || prevSteepSliding) && this.vy >= 0;
-        if (onSurface && this.surfaceSlopeDeg > 0.5) {
+        // 3. Intégration de position (indépendante du framerate, sans décalage fixe +1.25)
+        const followWalkableSurface = !this.isDashing && prevGrounded && !prevSteepSliding && this.vy >= 0;
+        if (followWalkableSurface && this.surfaceSlopeDeg > 0.5) {
             const tx = -this.groundNormal.y;
             const ty = this.groundNormal.x;
             const slopeRatio = ty / Math.max(0.25, tx);
             this.x += this.vx * dt;
-            this.y += this.vx * slopeRatio * dt + 1.25;
-        } else if (onSurface) {
+            this.y += this.vx * slopeRatio * dt;
+        } else if (followWalkableSurface) {
             this.x += this.vx * dt;
-            this.y += 1.25;
         } else {
             this.x += this.vx * dt;
             this.y += this.vy * dt;
@@ -728,8 +735,8 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
             this.dashTimerMs = 0;
         }
 
-        // Annule l'élan extérieur si impact frontal contre un mur
-        if (!this.isDashing && this.onWall && Math.sign(this.wallNormalX) === -Math.sign(this.vx)) {
+        // Annule l'élan extérieur si impact frontal contre un mur (hors glissade sur pente)
+        if (!this.isDashing && !this.isSteepSliding && this.onWall && Math.sign(this.wallNormalX) === -Math.sign(this.vx)) {
             this.hasExternalMomentum = false;
             this.wallJumpTimerMs = 0;
         }
@@ -743,9 +750,13 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
             }
         }
 
-        // 6. Adhérence douce en crête / transition de pente (active même à très haute vitesse)
-        if (!this.isDashing && !this.isGrounded && !this.isSteepSliding && prevGrounded && this.vy >= 0) {
-            this.trySlopeAdhesion(platforms);
+        // 6. Adhérence douce en crête / transition de pente
+        if (!this.isDashing && !this.isGrounded && !this.isSteepSliding) {
+            if (prevGrounded && this.vy >= 0) {
+                this.trySlopeAdhesion(platforms, false);
+            } else if (prevSteepSliding) {
+                this.trySlopeAdhesion(platforms, true);
+            }
         }
 
         // 7. Timers Coyote / Wall-Coyote & Recharge Air-Dash
@@ -814,6 +825,10 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
     }
 
     applyWallFrictionAndGravity(dt, moveDir) {
+        if (this.isSteepSliding) {
+            return;
+        }
+
         const pushingWall = !this.isGrounded && this.onWall && moveDir !== 0 && Math.sign(moveDir) === -Math.sign(this.wallNormalX);
         const pullingAway = !this.isGrounded && this.onWall && moveDir !== 0 && Math.sign(moveDir) === Math.sign(this.wallNormalX);
 
@@ -875,7 +890,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
                 const hit = this.intersectCapsuleOBB(this.x, this.y, p, 0);
                 if (!hit || hit.penetration <= 0) continue;
 
-                const { nx, ny, penetration } = hit;
+                const { nx, ny, penetration, isCorner } = hit;
 
                 if (p.type === 'trampoline') {
                     this.x += nx * penetration;
@@ -906,17 +921,35 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
                     if (this.vy > 0) this.vy = 0;
                     if (-ny >= bestGroundDot) {
                         bestGroundDot = -ny;
+                        const isFlatCorner = isCorner && Math.abs(p.angle || 0) <= 0.5;
                         this.isGrounded = true;
                         this.isSteepSliding = false;
                         this.surfaceType = p.type || 'block';
                         this.surfaceFriction = this.config.surfaceFrictions[this.surfaceType] ?? 0.5;
-                        this.surfaceSlopeDeg = slopeDeg;
-                        this.surfaceDownhillDir = Math.abs(nx) < 0.02 ? 0 : Math.sign(nx);
-                        this.groundNormal.x = nx;
-                        this.groundNormal.y = ny;
+                        this.surfaceSlopeDeg = isFlatCorner ? 0 : slopeDeg;
+                        this.surfaceDownhillDir = isFlatCorner || Math.abs(nx) < 0.02 ? 0 : Math.sign(nx);
+                        this.groundNormal.x = isFlatCorner ? 0 : nx;
+                        this.groundNormal.y = isFlatCorner ? -1 : ny;
                         this.currentPlatform = p;
                     }
                 } else if (ny < -0.18 && slopeDeg < 74) {
+                    if (isCorner) {
+                        // Évite de convertir un effleurement de coin en éjection horizontale ou glissade
+                        if (ny < 0 && Math.abs(nx) > 0.05) {
+                            if (this.vx * nx < 0) this.vx = 0;
+                            if (this.vy > 0) {
+                                this.vy = Math.max(0, this.vy * (1 - ny * ny));
+                            }
+                        } else {
+                            const vn = this.vx * nx + this.vy * ny;
+                            if (vn < 0) {
+                                this.vx -= vn * nx;
+                                this.vy -= vn * ny;
+                            }
+                        }
+                        continue;
+                    }
+
                     const vn = this.vx * nx + this.vy * ny;
                     if (vn < 0) {
                         this.vx -= vn * nx;
@@ -935,10 +968,20 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
                     if (ny > 0.55 && this.vy < 0 && onBlockHitFromBelow) {
                         onBlockHitFromBelow(p);
                     }
-                    const vn = this.vx * nx + this.vy * ny;
-                    if (vn < 0) {
-                        this.vx -= vn * nx;
-                        this.vy -= vn * ny;
+                    if (ny < 0 && Math.abs(nx) > 0.5) {
+                        // Pente quasi verticale (74°–89.9°) : bloque le pompage vx -> -vy
+                        if (this.vx * nx < 0) this.vx = 0;
+                        const vn = this.vx * nx + this.vy * ny;
+                        if (vn < 0 && this.vy > 0) {
+                            this.vx -= vn * nx;
+                            this.vy -= vn * ny;
+                        }
+                    } else {
+                        const vn = this.vx * nx + this.vy * ny;
+                        if (vn < 0) {
+                            this.vx -= vn * nx;
+                            this.vy -= vn * ny;
+                        }
                     }
                 }
             }
@@ -992,8 +1035,58 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         }
     }
 
-    trySlopeAdhesion(platforms) {
+    trySlopeAdhesion(platforms, prevSteepSliding = false) {
         const snap = this.config.slopeSnapDistance;
+
+        if (prevSteepSliding) {
+            if (this.wallJumpTimerMs > 0 || this.trampolineCooldownMs > 0) return;
+
+            const prevNx = this.groundNormal.x;
+            const prevNy = this.groundNormal.y;
+            const probeSnap = Math.min(3, Math.max(1.5, snap * 0.35));
+            const probeX = this.x - prevNx * probeSnap;
+            const probeY = this.y - prevNy * probeSnap;
+
+            let bestShift = Infinity;
+            let bestHit = null;
+            let bestPlat = null;
+
+            for (let i = 0; i < platforms.length; i++) {
+                const p = platforms[i];
+                if (!p || p.type === 'spikes' || p.type === 'trampoline') continue;
+
+                const hit = this.intersectCapsuleOBB(probeX, probeY, p, 0);
+                if (!hit || hit.penetration <= 0 || hit.isCorner) continue;
+
+                const slopeDeg = Phaser.Math.RadToDeg(Math.acos(Phaser.Math.Clamp(-hit.ny, -1, 1)));
+                const maxSlope = this.getMaxSlopeForSurface(p.type || 'block');
+                const normalDot = hit.nx * prevNx + hit.ny * prevNy;
+
+                if (hit.ny < -0.18 && slopeDeg > maxSlope && slopeDeg < 74 && normalDot > 0.85) {
+                    const shift = probeSnap - hit.penetration;
+                    if (shift >= -0.5 && shift < bestShift) {
+                        bestShift = shift;
+                        bestHit = hit;
+                        bestPlat = p;
+                    }
+                }
+            }
+
+            if (bestHit && bestPlat) {
+                const appliedShift = Math.max(0, bestShift);
+                this.x -= prevNx * appliedShift;
+                this.y -= prevNy * appliedShift;
+                this.isSteepSliding = true;
+                this.surfaceType = bestPlat.type || 'block';
+                this.surfaceSlopeDeg = Phaser.Math.RadToDeg(Math.acos(Phaser.Math.Clamp(-bestHit.ny, -1, 1)));
+                this.surfaceDownhillDir = Math.sign(bestHit.nx);
+                this.groundNormal.x = bestHit.nx;
+                this.groundNormal.y = bestHit.ny;
+                this.currentPlatform = bestPlat;
+            }
+            return;
+        }
+
         const probeY = this.y + snap;
 
         let bestSnap = Infinity;
@@ -1006,6 +1099,7 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
 
             const hit = this.intersectCapsuleOBB(this.x, probeY, p, 0);
             if (!hit || hit.penetration <= 0) continue;
+            if (hit.isCorner && Math.abs(p.angle || 0) <= 0.5) continue;
 
             const slopeDeg = Phaser.Math.RadToDeg(Math.acos(Phaser.Math.Clamp(-hit.ny, -1, 1)));
             const maxSlope = this.getMaxSlopeForSurface(p.type || 'block');
@@ -1197,12 +1291,10 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
             frontLeg = { swing: -0.55 + airFactor * 0.25, lift: 0.35 };
             legLift = vy < 0 ? -4 : 1;
         } else if (isIceBraking) {
-            // Posture d'appui / dérapage à contre-sens sur la glace
             backLeg = { swing: -0.7, lift: 0.05 };
             frontLeg = { swing: 0.8, lift: 0.12 };
             bobOffset = 1.6;
         } else if (isIceSurfing) {
-            // Posture de glisse fluide à haute vitesse
             backLeg = { swing: -0.5, lift: 0.12 };
             frontLeg = { swing: 0.5, lift: 0.18 };
             bobOffset = 1.0;
@@ -1251,21 +1343,18 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         g.translateCanvas(0, centerY);
         g.rotateCanvas(this.coinTilt);
 
-        // Aura énergétique subtile pendant le Dash
         if (this.isDashing) {
             g.fillStyle(0x34d399, 0.25);
             g.fillEllipse(edgeThickness * 0.5, 0, (radiusX + 5) * 2, (radiusY + 5) * 2);
         }
 
-        // 1. Tranche 3D métallique (épaisseur de la pièce)
+        // 1. Tranche 3D métallique
         g.fillStyle(0x92400e, 1);
         g.fillEllipse(edgeThickness, 0, radiusX * 2, radiusY * 2);
 
-        // Reflet chaud sur la tranche
         g.fillStyle(0xd97706, 0.75);
         g.fillEllipse(edgeThickness * 0.85, -3, (radiusX - 1.5) * 2, (radiusY - 4) * 2);
 
-        // Stries (cannelures) sur la tranche de la pièce
         if (Math.abs(edgeThickness) > 1.2) {
             g.lineStyle(1.4, 0x451a03, 0.55);
             for (let i = -3; i <= 3; i++) {
@@ -1282,18 +1371,17 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         g.lineStyle(2.8, 0x18181b, 1);
         g.strokeEllipse(edgeThickness, 0, radiusX * 2, radiusY * 2);
 
-        // 2. Corps principal de la face avant (or satiné)
+        // 2. Face avant
         g.fillStyle(0xf59e0b, 1);
         g.fillEllipse(0, 0, radiusX * 2, radiusY * 2);
 
-        // Dégradé supérieur lumineux (volume sphérique/cylindrique)
         g.fillStyle(0xfbbf24, 1);
         g.fillEllipse(0, -1.5, (radiusX - 1.8) * 2, (radiusY - 2.2) * 2);
 
         g.fillStyle(0xfde047, 0.65);
         g.fillEllipse(-1.5 * this.turnAngle, -6.5, (radiusX - 4.5) * 2, (radiusY - 9.5) * 2);
 
-        // 3. Listel interne en relief (biseau haut sombre / biseau bas lumineux)
+        // 3. Listel interne
         const innerRx = radiusX - 3.2;
         const innerRy = radiusY - 3.2;
 
@@ -1303,27 +1391,24 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         g.lineStyle(2, this.isDashing ? 0x34d399 : 0xfef9c3, 0.95);
         g.strokeEllipse(0, 0.6, innerRx * 2, innerRy * 2);
 
-        // Contour extérieur encré net
         g.lineStyle(2.8, 0x18181b, 1);
         g.strokeEllipse(0, 0, radiusX * 2, radiusY * 2);
 
-        // 4. Emblème central biseauté (fente de pièce iconique)
+        // 4. Emblème central
         const emblemW = Math.max(2.8, 5.2 * turnAbs);
         const emblemH = 19.5;
         const embX = -emblemW / 2;
         const embY = -emblemH / 2;
 
-        // Ombre portée interne de l'emblème
         g.fillStyle(0x92400e, 0.95);
         g.fillRoundedRect(embX, embY, emblemW, emblemH, 2.4);
 
-        // Biseau lumineux sur le côté opposé à la lumière
         g.fillStyle(0xfef08a, 0.92);
         const highlightW = Math.max(1.2, emblemW * 0.42);
         const highlightX = this.turnAngle >= 0 ? embX + emblemW - highlightW - 0.5 : embX + 0.5;
         g.fillRoundedRect(highlightX, embY + 1, highlightW, emblemH - 2, 1.4);
 
-        // 5. Reflet spéculaire glissant (strictement contenu dans la pièce)
+        // 5. Reflet spéculaire
         const shimmerShift = Math.sin(this.shimmerPhase) * 2.2;
         const maxShimmerX = Math.max(2, radiusX - 4.5);
         const sLeft = Phaser.Math.Clamp((-5.5 + shimmerShift) * turnAbs, -maxShimmerX, maxShimmerX);
@@ -1340,7 +1425,6 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         g.closePath();
         g.fillPath();
 
-        // Point d'éclat brillant en haut de la pièce
         if (turnAbs > 0.35) {
             const glintPulse = 0.65 + 0.35 * Math.sin(this.shimmerPhase * 1.8);
             g.fillStyle(0xffffff, 0.85 * glintPulse);
@@ -1416,7 +1500,6 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
             points.push({ x: px, y: py });
         }
 
-        // Contour noir de la jambe
         g.lineStyle(7.6, 0x18181b, 1);
         g.beginPath();
         g.moveTo(points[0].x, points[0].y);
@@ -1425,7 +1508,6 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         }
         g.strokePath();
 
-        // Intérieur de la jambe
         g.lineStyle(3.8, isBack ? 0x27272a : 0x3f3f46, 1);
         g.beginPath();
         g.moveTo(points[0].x, points[0].y);
@@ -1434,7 +1516,6 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         }
         g.strokePath();
 
-        // Fin reflet de volume sur l'avant de la jambe
         g.lineStyle(1.3, isBack ? 0x52525b : 0x71717a, 0.7);
         g.beginPath();
         g.moveTo(points[1].x + this.turnAngle * 0.8, points[1].y);
@@ -1443,7 +1524,6 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         }
         g.strokePath();
 
-        // Chaussure / basket cartoon
         const shoeDir = this.turnAngle;
         const shoeTilt = isAirborne
             ? swing * 0.35 * shoeDir
@@ -1457,32 +1537,26 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         const shoeW = 15.2;
         const shoeH = 8.6;
 
-        // Col / chaussette de la basket à la cheville
         g.fillStyle(isBack ? 0xe5e7eb : 0xffffff, 1);
         g.fillRoundedRect(-3.8, -5.2, 7.6, 4.2, 2);
         g.lineStyle(2, 0x18181b, 1);
         g.strokeRoundedRect(-3.8, -5.2, 7.6, 4.2, 2);
 
-        // Corps de la basket
         g.fillStyle(isBack ? 0xd97706 : 0xfef3c7, 1);
         g.fillRoundedRect(shoeX, -3, shoeW, shoeH, { tl: 4.5, tr: 6.5, bl: 2.5, br: 2.5 });
 
-        // Semelle extérieure blanche épaisse
         g.fillStyle(isBack ? 0xe5e7eb : 0xffffff, 1);
         g.fillRoundedRect(shoeX, 2.6, shoeW, 3.0, 1.5);
 
-        // Liseré de semelle
         g.lineStyle(1.2, 0x71717a, 0.65);
         g.beginPath();
         g.moveTo(shoeX + 1, 2.6);
         g.lineTo(shoeX + shoeW - 1, 2.6);
         g.strokePath();
 
-        // Reflet brillant sur le bout
         g.fillStyle(0xffffff, isBack ? 0.45 : 0.85);
         g.fillEllipse(shoeX + shoeW * 0.5 + 3.4 * shoeDir, -0.5, 4.6, 2.3);
 
-        // Petits lacets / bandes sur le coup-de-pied
         g.lineStyle(1.6, 0x18181b, 0.85);
         const laceX = shoeX + shoeW * 0.5 - 0.8 * shoeDir;
         g.beginPath();
@@ -1490,7 +1564,6 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         g.lineTo(laceX + 1.4 * shoeDir, -0.6);
         g.strokePath();
 
-        // Contour encré de la chaussure
         g.lineStyle(2.4, 0x18181b, 1);
         g.strokeRoundedRect(shoeX, -3, shoeW, shoeH, { tl: 4.5, tr: 6.5, bl: 2.5, br: 2.5 });
 
