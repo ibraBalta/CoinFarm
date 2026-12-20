@@ -1,7 +1,7 @@
 import { soundFX } from '../audio/SoundFX.js';
 import { formatGold } from '../ui/RecordScreen.js';
 
-const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 3));
+const TEXT_RESOLUTION = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
 const UI_FONT = 'system-ui, -apple-system, sans-serif';
 
 const BLOCK_THEME = {
@@ -20,6 +20,24 @@ const BLOCK_THEME = {
     lockedHex: '#fca5a5',
     maxedHex: '#ddd6fe'
 };
+
+function createGlobalCloneGoldDef(baseCost) {
+    return {
+        title: 'CLONE GOLD (GLOBAL)',
+        scope: 'global',
+        hideLevel: true,
+        singleValue: true,
+        purchasedLabel: 'OWNED',
+        maxLevel: 1,
+        baseCost,
+        growth: 1,
+        getMaxLevelForLevel: () => 1,
+        formatCurrent: () => '+25%',
+        formatNext: () => '',
+        formatCenter: () => '+25%',
+        formatPurchase: () => '+25% CLONE GOLD (ALL LEVELS)!'
+    };
+}
 
 export const LEVEL_UPGRADE_CONFIGS = {
     1: {
@@ -118,7 +136,7 @@ export const LEVEL_UPGRADE_CONFIGS = {
             clone_count: 20
         },
         minCost: 354750,
-        maxCost: 1142295,
+        maxCost: 1103273,
         goldMin: 16000,
         goldMax: 36000,
         goldCurveExp: 1,
@@ -132,8 +150,8 @@ export const LEVEL_UPGRADE_CONFIGS = {
         maxLevelByUpgrade: {
             clone_count: 20
         },
-        minCost: 1142295,
-        maxCost: 3929495,
+        minCost: 1103273,
+        maxCost: 3552539,
         goldMin: 36000,
         goldMax: 77000,
         goldCurveExp: 1,
@@ -147,8 +165,8 @@ export const LEVEL_UPGRADE_CONFIGS = {
         maxLevelByUpgrade: {
             clone_count: 20
         },
-        minCost: 3929495,
-        maxCost: 14421246,
+        minCost: 3552539,
+        maxCost: 11829955,
         goldMin: 77000,
         goldMax: 170000,
         goldCurveExp: 1,
@@ -162,8 +180,8 @@ export const LEVEL_UPGRADE_CONFIGS = {
         maxLevelByUpgrade: {
             clone_count: 20
         },
-        minCost: 14421246,
-        maxCost: 56098647,
+        minCost: 11829955,
+        maxCost: 40695045,
         goldMin: 170000,
         goldMax: 350000,
         goldCurveExp: 1,
@@ -177,8 +195,8 @@ export const LEVEL_UPGRADE_CONFIGS = {
         maxLevelByUpgrade: {
             clone_count: 20
         },
-        minCost: 56098647,
-        maxCost: 230565440,
+        minCost: 40695045,
+        maxCost: 144874360,
         goldMin: 350000,
         goldMax: 770000,
         goldCurveExp: 1,
@@ -192,8 +210,8 @@ export const LEVEL_UPGRADE_CONFIGS = {
         maxLevelByUpgrade: {
             clone_count: 20
         },
-        minCost: 230565440,
-        maxCost: 998348355,
+        minCost: 144874360,
+        maxCost: 531688901,
         goldMin: 770000,
         goldMax: 1600000,
         goldCurveExp: 1,
@@ -207,8 +225,8 @@ export const LEVEL_UPGRADE_CONFIGS = {
         maxLevelByUpgrade: {
             clone_count: 20
         },
-        minCost: 998348355,
-        maxCost: 4552468500,
+        minCost: 531688901,
+        maxCost: 2009784046,
         goldMin: 1600000,
         goldMax: 3600000,
         goldCurveExp: 1,
@@ -222,8 +240,8 @@ export const LEVEL_UPGRADE_CONFIGS = {
         maxLevelByUpgrade: {
             clone_count: 20
         },
-        minCost: 4552468500,
-        maxCost: 21760799430,
+        minCost: 2009784046,
+        maxCost: 7818059939,
         goldMin: 3600000,
         goldMax: 7600000,
         goldCurveExp: 1,
@@ -237,8 +255,8 @@ export const LEVEL_UPGRADE_CONFIGS = {
         maxLevelByUpgrade: {
             clone_count: 20
         },
-        minCost: 21760799430,
-        maxCost: 108803997150,
+        minCost: 7818059939,
+        maxCost: 31272239756,
         goldMin: 7600000,
         goldMax: 16000000,
         goldCurveExp: 1,
@@ -404,26 +422,15 @@ export const UPGRADE_DEFINITIONS = {
             `x${formatGold(getCloneMultiplierValue(nextLevel, levelId))} CLONE MULT!`
         )
     },
-    clone_gold_global: {
-        title: 'CLONE GOLD (GLOBAL)',
-        scope: 'global',
-        hideLevel: true,
-        singleValue: true,
-        purchasedLabel: 'OWNED',
-        maxLevel: 1,
-        baseCost: 250000,
-        growth: 1,
-        getMaxLevelForLevel: () => 1,
-        formatCurrent: () => '+100%',
-        formatNext: () => '',
-        formatCenter: () => '+100%',
-        formatPurchase: () => '+100% CLONE GOLD (ALL LEVELS)!'
-    },
+    clone_gold_global_4: createGlobalCloneGoldDef(40000),
+    clone_gold_global_5: createGlobalCloneGoldDef(220000),
+    clone_gold_global_6: createGlobalCloneGoldDef(470000),
+    clone_gold_global_7: createGlobalCloneGoldDef(1400000),
     dash_unlock: {
         title: 'DASH SKILL',
         scope: 'skill',
         maxLevel: 1,
-        baseCost: 0,
+        baseCost: 40,
         growth: 1,
         getMaxLevelForLevel: () => 1,
         formatCurrent: (level) => (level >= 1 ? 'ACTIVE' : 'LOCKED'),
@@ -435,7 +442,7 @@ export const UPGRADE_DEFINITIONS = {
         title: 'WALL JUMP',
         scope: 'skill',
         maxLevel: 1,
-        baseCost: 0,
+        baseCost: 640,
         growth: 1,
         getMaxLevelForLevel: () => 1,
         formatCurrent: (level) => (level >= 1 ? 'ACTIVE' : 'LOCKED'),

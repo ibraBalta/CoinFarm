@@ -33,7 +33,7 @@ import { formatGold } from '../ui/RecordScreen.js';
 import { LevelEditor } from '../devtools/LevelEditor.js'; // DEVTOOL
 import { DevToolsPanel } from '../devtools/DevToolsPanel.js'; // DEVTOOL
 
-const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 3));
+const TEXT_RESOLUTION = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
 const REPLAY_SAMPLE_INTERVAL_MS = 40;
 
 const CAMERA_FOLLOW_OFFSET_X = -50;

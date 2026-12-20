@@ -19,6 +19,13 @@ export const LEVELS_PER_PAGE = 5;
 export const MAX_AVAILABLE_LEVEL = 15;
 export const BONUS_COUNT = Math.ceil(MAX_AVAILABLE_LEVEL / LEVELS_PER_PAGE);
 
+export const CLONE_GOLD_GLOBAL_IDS = [
+    'clone_gold_global_4',
+    'clone_gold_global_5',
+    'clone_gold_global_6',
+    'clone_gold_global_7'
+];
+
 export function getBonusLevelId(bonusIndex) {
     return `bonus_${bonusIndex}`;
 }
@@ -293,7 +300,10 @@ export class ProgressManager {
         this.globalUpgrades = {
             dash_unlock: 0,
             walljump_unlock: 0,
-            clone_gold_global: 0
+            clone_gold_global_4: 0,
+            clone_gold_global_5: 0,
+            clone_gold_global_6: 0,
+            clone_gold_global_7: 0
         };
     }
 
@@ -313,16 +323,23 @@ export class ProgressManager {
         return (this.globalUpgrades.walljump_unlock || 0) >= 1;
     }
 
+    getCloneGoldGlobalCount() {
+        let count = 0;
+        for (let i = 0; i < CLONE_GOLD_GLOBAL_IDS.length; i++) {
+            if ((this.globalUpgrades[CLONE_GOLD_GLOBAL_IDS[i]] || 0) >= 1) {
+                count += 1;
+            }
+        }
+        return count;
+    }
+
     get hasCloneGoldGlobal() {
-        return (this.globalUpgrades.clone_gold_global || 0) >= 1;
+        return this.getCloneGoldGlobalCount() >= 1;
     }
 
     getGlobalCloneMultiplier() {
-        let mult = 1;
-        if (this.hasCloneGoldGlobal) {
-            mult *= 2;
-        }
-        return mult;
+        const bonus = this.getCloneGoldGlobalCount() * 0.25;
+        return Math.round((1 + bonus) * 100) / 100;
     }
 
     get goldUpgradeLevel() { return this.getUpgradeLevel('gold_per_run', 1); }
@@ -640,6 +657,16 @@ export class ProgressManager {
                             this.globalUpgrades[key] = clampUpgradeLevel(key, val, 1);
                         }
                     });
+                    if (
+                        Number(parsed.globalUpgrades.clone_gold_global) >= 1 &&
+                        this.getCloneGoldGlobalCount() === 0
+                    ) {
+                        this.globalUpgrades.clone_gold_global_5 = clampUpgradeLevel(
+                            'clone_gold_global_5',
+                            1,
+                            1
+                        );
+                    }
                 }
 
                 if (parsed.levelStates && typeof parsed.levelStates === 'object') {
@@ -846,9 +873,12 @@ export class ProgressManager {
         Object.keys(this.globalUpgrades).forEach((key) => {
             const def = UPGRADE_DEFINITIONS[key];
             if (!def) return;
-            if (def.scope !== 'skill' && key !== 'clone_gold_global') {
-                this.globalUpgrades[key] = 0;
+            if (def.scope === 'skill') return;
+            const globalMatch = /^clone_gold_global_(\d+)$/.exec(key);
+            if (globalMatch && Number(globalMatch[1]) <= keptLevel) {
+                return;
             }
+            this.globalUpgrades[key] = 0;
         });
 
         this.save(false, 1, true);
