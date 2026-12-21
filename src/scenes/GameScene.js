@@ -14,6 +14,7 @@ import { LEVEL_10 } from '../levels/level10.js';
 import { LEVEL_11 } from '../levels/level11.js';
 import { LEVEL_12 } from '../levels/level12.js';
 import { LEVEL_13 } from '../levels/level13.js';
+import { LEVEL_14 } from '../levels/level14.js';
 import { LEVELS_6_TO_20 } from '../levels/level6to20.js';
 import { LEVEL_BONUS_1 } from '../levels/levelBonus1.js';
 import { cgSDK } from '../sdk/crazygames.js';
@@ -59,6 +60,7 @@ export class GameScene extends Phaser.Scene {
             11: LEVEL_11,
             12: LEVEL_12,
             13: LEVEL_13,
+            14: LEVEL_14,
             bonus_1: LEVEL_BONUS_1,
             ...LEVELS_6_TO_20
         };
