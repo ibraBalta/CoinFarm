@@ -383,7 +383,7 @@ export const LEVEL_CUSTOM = {
         },
         {
             x: -10,
-            y: 590,
+            y: 580,
             width: 480,
             height: 220,
             type: 'block',
