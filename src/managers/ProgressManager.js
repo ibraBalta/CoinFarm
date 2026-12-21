@@ -884,6 +884,79 @@ export class ProgressManager {
         this.save(false, 1, true);
     }
 
+    resetLevelProgress(levelId = 1, extraUpgradeIds = []) {
+        const id = normalizeLevelId(levelId);
+        this._hasPendingSave = false;
+
+        this.levelStates[id] = createEmptyLevelState();
+        delete this.cloneTimersByLevel[id];
+        cgSDK.removeDataItem(`${REPLAY_STORAGE_PREFIX}${id}`);
+
+        this.completedLevels = this.completedLevels.filter((lvl) => lvl !== id);
+
+        const maxUnlockedFromCompleted = this.completedLevels.reduce(
+            (acc, lvl) => (typeof lvl === 'number' ? Math.max(acc, lvl + 1) : acc),
+            1
+        );
+        this.unlockedLevel = Math.min(MAX_AVAILABLE_LEVEL, maxUnlockedFromCompleted);
+
+        extraUpgradeIds.forEach((upgradeId) => {
+            const def = UPGRADE_DEFINITIONS[upgradeId];
+            if (!def) return;
+            if (def.scope === 'global' || def.scope === 'skill') {
+                this.globalUpgrades[upgradeId] = 0;
+            }
+        });
+
+        this.save(false, 1, true);
+    }
+
+    resetFromLevelProgress(levelId = 1, extraUpgradeIds = []) {
+        const targetId = normalizeLevelId(levelId);
+        const targetOrder = getFloorOrder(targetId);
+        this._hasPendingSave = false;
+
+        const idsToReset = new Set(
+            ALL_LEVEL_IDS.filter((id) => getFloorOrder(id) >= targetOrder)
+        );
+        idsToReset.add(targetId);
+
+        idsToReset.forEach((id) => {
+            this.levelStates[id] = createEmptyLevelState();
+            delete this.cloneTimersByLevel[id];
+            cgSDK.removeDataItem(`${REPLAY_STORAGE_PREFIX}${id}`);
+        });
+
+        this.completedLevels = this.completedLevels.filter(
+            (lvl) => getFloorOrder(lvl) < targetOrder
+        );
+
+        const maxUnlockedFromCompleted = this.completedLevels.reduce(
+            (acc, lvl) => (typeof lvl === 'number' ? Math.max(acc, lvl + 1) : acc),
+            1
+        );
+        this.unlockedLevel = Math.min(MAX_AVAILABLE_LEVEL, maxUnlockedFromCompleted);
+
+        Object.keys(this.globalUpgrades).forEach((key) => {
+            const def = UPGRADE_DEFINITIONS[key];
+            if (!def || def.scope === 'skill') return;
+            const globalMatch = /^clone_gold_global_(\d+)$/.exec(key);
+            if (globalMatch && getFloorOrder(Number(globalMatch[1])) >= targetOrder) {
+                this.globalUpgrades[key] = 0;
+            }
+        });
+
+        extraUpgradeIds.forEach((upgradeId) => {
+            const def = UPGRADE_DEFINITIONS[upgradeId];
+            if (!def) return;
+            if (def.scope === 'global' || def.scope === 'skill') {
+                this.globalUpgrades[upgradeId] = 0;
+            }
+        });
+
+        this.save(false, 1, true);
+    }
+
     saveMutePreference(isMuted) {
         cgSDK.setDataItem(MUTE_STORAGE_KEY, isMuted ? 'true' : 'false');
     }

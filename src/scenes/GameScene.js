@@ -632,6 +632,80 @@ export class GameScene extends Phaser.Scene {
         this.refreshAllUI();
     }
 
+    resetCurrentLevel() {
+        const levelId = this.currentLevelId;
+        const levelUpgradeIds = (this.currentLevelData?.platforms || [])
+            .filter((p) => p.type === 'upgrade_block' && p.id)
+            .map((p) => p.id);
+
+        this.hud?.clearRewardFx?.();
+        this.progress.resetLevelProgress(levelId, levelUpgradeIds);
+        this.levelCompleted = false;
+        this.isDead = false;
+        this.isRidingElevator = false;
+        this.hud?.setElevatorVisible(false);
+        this.player?.setVisible(true);
+        this.player?.unlockAbility('dash', this.progress.hasDash);
+        this.player?.unlockAbility('wallJump', this.progress.hasWallJump);
+        this.syncClones(true);
+        this.respawnPlayer(false);
+        this.refreshAllUI();
+
+        if (this.player) {
+            this.spawnCelebrationText(
+                this.player.x,
+                this.player.y - 54,
+                `↺ ${formatFloorLabel(levelId)} RESET!`,
+                '#fda4af'
+            );
+        }
+    }
+
+    resetFromCurrentLevel() {
+        const levelId = this.currentLevelId;
+        const targetOrder = getFloorOrder(levelId);
+        const upgradeIdsToReset = new Set();
+
+        Object.keys(this.levelsById).forEach((key) => {
+            const id = normalizeLevelId(key);
+            if (getFloorOrder(id) < targetOrder) return;
+            const platforms = this.levelsById[id]?.platforms || [];
+            platforms.forEach((p) => {
+                if (p.type === 'upgrade_block' && p.id) {
+                    upgradeIdsToReset.add(p.id);
+                }
+            });
+        });
+
+        (this.currentLevelData?.platforms || []).forEach((p) => {
+            if (p.type === 'upgrade_block' && p.id) {
+                upgradeIdsToReset.add(p.id);
+            }
+        });
+
+        this.hud?.clearRewardFx?.();
+        this.progress.resetFromLevelProgress(levelId, Array.from(upgradeIdsToReset));
+        this.levelCompleted = false;
+        this.isDead = false;
+        this.isRidingElevator = false;
+        this.hud?.setElevatorVisible(false);
+        this.player?.setVisible(true);
+        this.player?.unlockAbility('dash', this.progress.hasDash);
+        this.player?.unlockAbility('wallJump', this.progress.hasWallJump);
+        this.syncClones(true);
+        this.respawnPlayer(false);
+        this.refreshAllUI();
+
+        if (this.player) {
+            this.spawnCelebrationText(
+                this.player.x,
+                this.player.y - 54,
+                `⏭️ ${formatFloorLabel(levelId)}+ RESET!`,
+                '#fdba74'
+            );
+        }
+    }
+
     setupCamera(level) {
         const activeHeight = this.getActiveCameraHeight(level);
         this._activeCameraWidth = level.worldWidth;

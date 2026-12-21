@@ -3,6 +3,7 @@ export class DevToolsPanel {
         this.scene = scene;
         this.levelEditor = levelEditor;
         this.isDropdownOpen = false;
+        this.isCollapsed = false;
         this.optionButtons = [];
         this._inputErrorTimer = null;
         this.createPanel();
@@ -78,7 +79,7 @@ export class DevToolsPanel {
             zIndex: '99999',
             display: 'flex',
             alignItems: 'center',
-            flexWrap: 'wrap',
+            flexWrap: 'nowrap',
             gap: '6px',
             maxWidth: 'calc(100vw - 24px)',
             boxSizing: 'border-box',
@@ -117,6 +118,24 @@ export class DevToolsPanel {
             return btn;
         };
 
+        this.toggleCollapseBtn = makeBtn('◀', '#1e293b', '#e2e8f0', 'rgba(148, 163, 184, 0.5)');
+        this.toggleCollapseBtn.style.flexShrink = '0';
+        this.toggleCollapseBtn.style.whiteSpace = 'nowrap';
+        this.toggleCollapseBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.setCollapsed(!this.isCollapsed);
+            this.releaseFocus();
+        });
+
+        this.controlsWrapper = document.createElement('div');
+        Object.assign(this.controlsWrapper.style, {
+            display: 'flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '6px',
+            minWidth: '0'
+        });
+
         this.levels = this.scene.getAvailableLevels
             ? this.scene.getAvailableLevels()
             : Object.keys(this.scene.levelsById || {})
@@ -124,7 +143,6 @@ export class DevToolsPanel {
                 .sort((a, b) => a - b)
                 .map((id) => ({ id, label: `Level ${id}` }));
 
-        // Conteneur du menu déroulant custom
         this.dropdownWrapper = document.createElement('div');
         Object.assign(this.dropdownWrapper.style, {
             position: 'relative',
@@ -240,6 +258,28 @@ export class DevToolsPanel {
             this.releaseFocus();
         });
 
+        this.resetThisLevelBtn = makeBtn('↺ Reset This Level', '#881337', '#fecdd3', '#f43f5e');
+        this.resetThisLevelBtn.title = 'Reset upgrades, record, replay and completion for the current level (keeps gold)';
+        this.resetThisLevelBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (this.scene.resetCurrentLevel) {
+                this.scene.resetCurrentLevel();
+            }
+            this.syncActiveLevel();
+            this.releaseFocus();
+        });
+
+        this.resetNextLevelsBtn = makeBtn('⏭️ Reset Next Levels', '#7c2d12', '#ffedd5', '#fb923c');
+        this.resetNextLevelsBtn.title = 'Reset upgrades, record, replay and completion for the current level and all higher levels (keeps gold)';
+        this.resetNextLevelsBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (this.scene.resetFromCurrentLevel) {
+                this.scene.resetFromCurrentLevel();
+            }
+            this.syncActiveLevel();
+            this.releaseFocus();
+        });
+
         this.zeroGoldBtn = makeBtn('0️⃣ 0 Gold', '#78350f', '#fde68a', '#f59e0b');
         this.zeroGoldBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -311,17 +351,42 @@ export class DevToolsPanel {
             }
         });
 
-        this.container.appendChild(this.dropdownWrapper);
-        this.container.appendChild(this.maxLevelBtn);
-        this.container.appendChild(this.maxAllLevelsBtn);
-        this.container.appendChild(this.resetBtn);
-        this.container.appendChild(this.resetKeep5Btn);
-        this.container.appendChild(this.zeroGoldBtn);
-        this.container.appendChild(this.goldGroup);
-        this.container.appendChild(this.editorBtn);
+        this.controlsWrapper.appendChild(this.dropdownWrapper);
+        this.controlsWrapper.appendChild(this.maxLevelBtn);
+        this.controlsWrapper.appendChild(this.maxAllLevelsBtn);
+        this.controlsWrapper.appendChild(this.resetBtn);
+        this.controlsWrapper.appendChild(this.resetKeep5Btn);
+        this.controlsWrapper.appendChild(this.resetThisLevelBtn);
+        this.controlsWrapper.appendChild(this.resetNextLevelsBtn);
+        this.controlsWrapper.appendChild(this.zeroGoldBtn);
+        this.controlsWrapper.appendChild(this.goldGroup);
+        this.controlsWrapper.appendChild(this.editorBtn);
+
+        this.container.appendChild(this.toggleCollapseBtn);
+        this.container.appendChild(this.controlsWrapper);
         document.body.appendChild(this.container);
 
+        this.setCollapsed(false);
         this.syncActiveLevel();
+    }
+
+    setCollapsed(collapsed) {
+        this.isCollapsed = Boolean(collapsed);
+        if (this.isCollapsed) {
+            this.setDropdownOpen(false);
+        }
+        if (this.controlsWrapper) {
+            this.controlsWrapper.style.display = this.isCollapsed ? 'none' : 'flex';
+        }
+        if (this.container) {
+            this.container.style.padding = this.isCollapsed ? '4px' : '6px 8px';
+        }
+        if (this.toggleCollapseBtn) {
+            this.toggleCollapseBtn.textContent = this.isCollapsed ? '🛠️ Dev' : '◀';
+            this.toggleCollapseBtn.title = this.isCollapsed ? 'Expand DevTools' : 'Collapse DevTools';
+            this.toggleCollapseBtn.setAttribute('aria-label', this.toggleCollapseBtn.title);
+            this.toggleCollapseBtn.setAttribute('aria-expanded', String(!this.isCollapsed));
+        }
     }
 
     setDropdownOpen(open) {
