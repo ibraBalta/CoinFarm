@@ -13,6 +13,7 @@ import { LEVEL_9 } from '../levels/level9.js';
 import { LEVEL_10 } from '../levels/level10.js';
 import { LEVEL_11 } from '../levels/level11.js';
 import { LEVEL_12 } from '../levels/level12.js';
+import { LEVEL_13 } from '../levels/level13.js';
 import { LEVELS_6_TO_20 } from '../levels/level6to20.js';
 import { LEVEL_BONUS_1 } from '../levels/levelBonus1.js';
 import { cgSDK } from '../sdk/crazygames.js';
@@ -57,6 +58,7 @@ export class GameScene extends Phaser.Scene {
             10: LEVEL_10,
             11: LEVEL_11,
             12: LEVEL_12,
+            13: LEVEL_13,
             bonus_1: LEVEL_BONUS_1,
             ...LEVELS_6_TO_20
         };
@@ -630,80 +632,6 @@ export class GameScene extends Phaser.Scene {
         this.syncClones(true);
         this.respawnPlayer(false);
         this.refreshAllUI();
-    }
-
-    resetCurrentLevel() {
-        const levelId = this.currentLevelId;
-        const levelUpgradeIds = (this.currentLevelData?.platforms || [])
-            .filter((p) => p.type === 'upgrade_block' && p.id)
-            .map((p) => p.id);
-
-        this.hud?.clearRewardFx?.();
-        this.progress.resetLevelProgress(levelId, levelUpgradeIds);
-        this.levelCompleted = false;
-        this.isDead = false;
-        this.isRidingElevator = false;
-        this.hud?.setElevatorVisible(false);
-        this.player?.setVisible(true);
-        this.player?.unlockAbility('dash', this.progress.hasDash);
-        this.player?.unlockAbility('wallJump', this.progress.hasWallJump);
-        this.syncClones(true);
-        this.respawnPlayer(false);
-        this.refreshAllUI();
-
-        if (this.player) {
-            this.spawnCelebrationText(
-                this.player.x,
-                this.player.y - 54,
-                `↺ ${formatFloorLabel(levelId)} RESET!`,
-                '#fda4af'
-            );
-        }
-    }
-
-    resetFromCurrentLevel() {
-        const levelId = this.currentLevelId;
-        const targetOrder = getFloorOrder(levelId);
-        const upgradeIdsToReset = new Set();
-
-        Object.keys(this.levelsById).forEach((key) => {
-            const id = normalizeLevelId(key);
-            if (getFloorOrder(id) < targetOrder) return;
-            const platforms = this.levelsById[id]?.platforms || [];
-            platforms.forEach((p) => {
-                if (p.type === 'upgrade_block' && p.id) {
-                    upgradeIdsToReset.add(p.id);
-                }
-            });
-        });
-
-        (this.currentLevelData?.platforms || []).forEach((p) => {
-            if (p.type === 'upgrade_block' && p.id) {
-                upgradeIdsToReset.add(p.id);
-            }
-        });
-
-        this.hud?.clearRewardFx?.();
-        this.progress.resetFromLevelProgress(levelId, Array.from(upgradeIdsToReset));
-        this.levelCompleted = false;
-        this.isDead = false;
-        this.isRidingElevator = false;
-        this.hud?.setElevatorVisible(false);
-        this.player?.setVisible(true);
-        this.player?.unlockAbility('dash', this.progress.hasDash);
-        this.player?.unlockAbility('wallJump', this.progress.hasWallJump);
-        this.syncClones(true);
-        this.respawnPlayer(false);
-        this.refreshAllUI();
-
-        if (this.player) {
-            this.spawnCelebrationText(
-                this.player.x,
-                this.player.y - 54,
-                `⏭️ ${formatFloorLabel(levelId)}+ RESET!`,
-                '#fdba74'
-            );
-        }
     }
 
     setupCamera(level) {
