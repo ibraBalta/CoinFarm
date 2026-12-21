@@ -745,20 +745,8 @@ export class LevelBuilder {
         }
         container.add(slimeVis);
 
-        // Chevrons directionnels de rebond + contour net par-dessus
+        // Contour net par-dessus
         const topG = this.scene.add.graphics();
-        if (p.width >= 76 && p.height >= 36) {
-            const chevCount = Math.min(10, Math.max(1, Math.floor((p.width - 40) / 90)));
-            const span = p.width - 40;
-            const cy = Math.min(hh - 14, slimeH * 0.5 + 10);
-            topG.lineStyle(2.5, 0xf3e8ff, 0.38);
-            for (let i = 0; i < chevCount; i++) {
-                const cx = -hw + 20 + (span * (i + 0.5)) / chevCount;
-                topG.beginPath()
-                    .moveTo(cx - 8, cy + 4).lineTo(cx, cy - 4).lineTo(cx + 8, cy + 4)
-                    .strokePath();
-            }
-        }
         if (p.width >= 10 && p.height >= 10) {
             topG.lineStyle(1.2, 0xd8b4fe, 0.32).strokeRoundedRect(-hw + 2, -hh + 2, p.width - 4, p.height - 4, Math.max(1, r - 1.5));
         }
@@ -767,7 +755,6 @@ export class LevelBuilder {
 
         return slimeVis;
     }
-
     createRotatedIce(p) {
         const { container, g, hw, hh } = this._createPlatformGraphics(p);
         const r = Math.min(8, hw * 0.5, hh * 0.5);
