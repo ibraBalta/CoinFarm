@@ -47,13 +47,11 @@ function createEmptyStage(id, worldWidth = 1600, worldHeight = 720, theme = DEFA
     });
 }
 
-export const LEVEL_12 = createEmptyStage(12);
 export const LEVEL_13 = createEmptyStage(13);
 export const LEVEL_14 = createEmptyStage(14);
 export const LEVEL_15 = createEmptyStage(15);
 
 export const LEVELS_6_TO_20 = {
-    12: LEVEL_12,
     13: LEVEL_13,
     14: LEVEL_14,
     15: LEVEL_15,

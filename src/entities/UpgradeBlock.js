@@ -91,7 +91,7 @@ export const LEVEL_UPGRADE_CONFIGS = {
             clone_count: 14
         },
         minCost: 10240,
-        maxCost: 163840,
+        maxCost: 41000,
         goldMin: 3650,
         goldMax: 5400,
         goldCurveExp: 1,
@@ -105,7 +105,7 @@ export const LEVEL_UPGRADE_CONFIGS = {
         maxLevelByUpgrade: {
             clone_count: 20
         },
-        minCost: 55000,
+        minCost: 41000,
         maxCost: 118250,
         goldMin: 5400,
         goldMax: 12000,
