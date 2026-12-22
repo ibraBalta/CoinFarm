@@ -170,6 +170,15 @@ export class GameScene extends Phaser.Scene {
             this.time.delayedCall(120, () => {
                 this.builder.setElevatorDoorsClosed(false, 260, () => {
                     this.isRidingElevator = false;
+                    this.jumpWasDown = Boolean(
+                        this.keys && (
+                            this.keys.upArrow.isDown ||
+                            this.keys.w.isDown ||
+                            this.keys.z.isDown ||
+                            this.hud?.touchInput?.jump
+                        )
+                    );
+                    if (this.player) this.player.jumpBufferTimer = 0;
                     this.hud.syncVisibility();
                     cgSDK.gameplayStart();
                 });
@@ -454,11 +463,21 @@ export class GameScene extends Phaser.Scene {
 
         this.player.vx = 0;
         this.player.vy = 0;
+        this.player.dashTimerMs = 0;
+        this.player.jumpBufferTimer = 0;
+        this.player.coyoteTimer = 0;
+        this.player.wallCoyoteTimer = 0;
         this.player.facing = 1;
         this.player.turnAngle = 1;
+        this.player.scaleXVisual = 1;
+        this.player.scaleYVisual = 1;
+        this.player.coinTilt = 0;
+        this.player.groundShadow?.clear();
+        this.player.animate(0, true);
         this.tweens.add({
             targets: this.player,
             x: elev.x,
+            y: elev.y,
             duration: 150,
             ease: 'Quad.easeOut'
         });
@@ -514,15 +533,18 @@ export class GameScene extends Phaser.Scene {
         });
     }
 
-    updateElevatorProximity() {
+    isPlayerInsideElevator() {
         const elev = this.currentLevelData.hub?.elevatorZone;
-        if (!this.isCampaignMap() || this.inLevel || this.isRidingElevator || !elev) {
-            this.hud.setElevatorVisible(false);
-            return;
+        if (!this.isCampaignMap() || this.inLevel || this.isRidingElevator || !elev || !this.player) {
+            return false;
         }
         const insideX = Math.abs(this.player.x - elev.x) <= elev.width * 0.5 + 16;
         const insideY = this.player.y >= elev.y - elev.height - 20 && this.player.y <= elev.y + 12;
-        const isInside = insideX && insideY;
+        return insideX && insideY;
+    }
+
+    updateElevatorProximity() {
+        const isInside = this.isPlayerInsideElevator();
         this.hud.setElevatorVisible(isInside);
 
         if (isInside) {
@@ -546,6 +568,8 @@ export class GameScene extends Phaser.Scene {
                 }
             }
         }
+
+        return isInside;
     }
 
     syncClones(resetSchedule = true) {
@@ -1176,23 +1200,30 @@ export class GameScene extends Phaser.Scene {
             this.respawnPlayer(inLevelZone);
         }
 
+        const inElevator = this.updateElevatorProximity();
+        if (this.isRidingElevator) return;
+
         const left = this.keys.leftArrow.isDown || this.keys.a.isDown || this.keys.q.isDown || touch.left;
         const right = this.keys.rightArrow.isDown || this.keys.d.isDown || touch.right;
-        const jumpDown = this.keys.upArrow.isDown || this.keys.w.isDown || this.keys.z.isDown || touch.jump;
-        const dashJustPressed = Phaser.Input.Keyboard.JustDown(this.keys.space)
+        const rawJumpDown = this.keys.upArrow.isDown || this.keys.w.isDown || this.keys.z.isDown || touch.jump;
+        const rawDashJustPressed = Phaser.Input.Keyboard.JustDown(this.keys.space)
             || Phaser.Input.Keyboard.JustDown(this.keys.shift)
             || touch.dashJustPressed;
         touch.dashJustPressed = false;
 
+        if (inElevator) {
+            this.player.jumpBufferTimer = 0;
+        }
+
         const inputState = {
             left,
             right,
-            jumpDown,
-            jumpJustPressed: jumpDown && !this.jumpWasDown,
-            jumpJustReleased: !jumpDown && this.jumpWasDown,
-            dashJustPressed
+            jumpDown: !inElevator && rawJumpDown,
+            jumpJustPressed: !inElevator && rawJumpDown && !this.jumpWasDown,
+            jumpJustReleased: !inElevator && !rawJumpDown && this.jumpWasDown,
+            dashJustPressed: !inElevator && rawDashJustPressed
         };
-        this.jumpWasDown = jumpDown;
+        this.jumpWasDown = rawJumpDown;
 
         this.player.update(
             clampedDelta,
@@ -1205,7 +1236,6 @@ export class GameScene extends Phaser.Scene {
 
         this.updateCameraZoneBounds();
         this.updateCameraFollow(clampedDelta);
-        this.updateElevatorProximity();
         this.updateLevelRunTracking(clampedDelta);
         this.checkGoalOverlap();
     }

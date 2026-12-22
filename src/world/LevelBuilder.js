@@ -6,7 +6,7 @@ import {
     formatFloorLabel
 } from '../managers/ProgressManager.js';
 
-const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 2));
+const TEXT_RESOLUTION = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
 
 export class LevelBuilder {
     constructor(scene) {
@@ -398,9 +398,9 @@ export class LevelBuilder {
         const cabinBg = s.add.graphics();
         const innerX = -halfW + 6;
         const innerW = elevW - 12;
-        const doorTop = -elevH + 24;
-        const doorH = elevH - 30;
+        const interiorTop = -elevH + 24;
         const interiorBottom = -6;
+        const interiorH = interiorBottom - interiorTop;
 
         // Étrier de fixation des câbles sur le toit
         cabinBg.fillStyle(0x1f1422, 1).fillRoundedRect(-17, -elevH - 6, 34, 7, 2);
@@ -414,8 +414,8 @@ export class LevelBuilder {
         cabinBg.fillStyle(0x1b0b12, 0.98).fillRoundedRect(-halfW, -elevH, elevW, elevH, 8);
 
         // Paroi intérieure bordeaux velours + boiserie basse
-        cabinBg.fillStyle(0x2b1019, 1).fillRect(innerX, doorTop, innerW, doorH);
-        const wainscotH = Math.round(doorH * 0.36);
+        cabinBg.fillStyle(0x2b1019, 1).fillRect(innerX, interiorTop, innerW, interiorH);
+        const wainscotH = Math.round(interiorH * 0.36);
         const wainscotY = interiorBottom - wainscotH;
         cabinBg.fillStyle(0x451a14, 1).fillRect(innerX, wainscotY, innerW, wainscotH);
         cabinBg.fillStyle(0xfbbf24, 0.55).fillRect(innerX, wainscotY, innerW, 1.8);
@@ -424,19 +424,19 @@ export class LevelBuilder {
         const panelStep = Math.max(14, innerW / 4);
         cabinBg.lineStyle(1, 0xfde68a, 0.08);
         for (let px = innerX + panelStep; px < innerX + innerW - 4; px += panelStep) {
-            cabinBg.beginPath().moveTo(px, doorTop + 4).lineTo(px, interiorBottom - 2).strokePath();
+            cabinBg.beginPath().moveTo(px, interiorTop + 4).lineTo(px, interiorBottom - 2).strokePath();
         }
 
         // Halo de plafonnier chaud pour détacher la silhouette du joueur
-        cabinBg.fillStyle(0xfbbf24, 0.05).fillRect(innerX + 2, doorTop + 2, innerW - 4, doorH - 4);
+        cabinBg.fillStyle(0xfbbf24, 0.05).fillRect(innerX + 2, interiorTop + 2, innerW - 4, interiorH - 4);
         cabinBg.fillStyle(0xfef08a, 0.09);
         cabinBg.beginPath()
-            .moveTo(-innerW * 0.28, doorTop + 2)
-            .lineTo(innerW * 0.28, doorTop + 2)
+            .moveTo(-innerW * 0.28, interiorTop + 2)
+            .lineTo(innerW * 0.28, interiorTop + 2)
             .lineTo(innerW * 0.46, interiorBottom)
             .lineTo(-innerW * 0.46, interiorBottom)
             .closePath().fillPath();
-        cabinBg.fillStyle(0xfef08a, 0.92).fillRoundedRect(-halfW + 14, doorTop + 1, elevW - 28, 3.5, 1.5);
+        cabinBg.fillStyle(0xfef08a, 0.92).fillRoundedRect(-halfW + 14, interiorTop + 1, elevW - 28, 3.5, 1.5);
 
         // Main courante intérieure en laiton
         const railY = wainscotY + 6;
@@ -511,43 +511,51 @@ export class LevelBuilder {
         const doorContainer = s.add.container(elev.x, elev.y).setDepth(12);
         const doorW = innerW * 0.5;
         const openScale = 0.2;
+        const doorTop = -elevH + 23;
+        const doorBottom = 1;
+        const doorH = doorBottom - doorTop;
 
         const buildDoor = (isLeft) => {
             const d = s.add.graphics();
             const radii = isLeft
-                ? { tl: 3, tr: 0, bl: 2, br: 0 }
-                : { tl: 0, tr: 3, bl: 0, br: 2 };
+                ? { tl: 2, tr: 0, bl: 0, br: 0 }
+                : { tl: 0, tr: 2, bl: 0, br: 0 };
 
-            // Base métal bronze-noir brossé
-            d.fillStyle(0x1c1218, 0.97).fillRoundedRect(0, doorTop, doorW, doorH, radii);
+            // Base métal bronze-noir brossé (100% opaque pour masquer totalement le joueur)
+            d.fillStyle(0x1c1218, 1).fillRoundedRect(0, doorTop, doorW, doorH, radii);
             d.fillStyle(0x2e1d27, 0.65).fillRect(doorW * 0.16, doorTop + 2, doorW * 0.34, doorH - 4);
 
-            if (doorW >= 24) {
-                // Panneau encastré + chevron Art Déco doré
+            // Plinthe basse pleine + joint sombre (cache complètement les pieds jusqu'au seuil)
+            const kickH = Math.min(10, Math.max(6, Math.round(doorH * 0.1)));
+            const kickTop = doorBottom - kickH;
+            d.fillStyle(0x10080d, 1).fillRect(0, kickTop, doorW, kickH);
+            d.fillStyle(0xfbbf24, 0.68).fillRect(0, kickTop, doorW, 1.5);
+            d.fillStyle(0x060306, 1).fillRect(0, doorBottom - 2, doorW, 2);
+
+            if (doorW >= 24 && doorH >= 44) {
+                // Panneau encastré opaque
                 const padX = 5;
                 const padY = 6;
-                d.fillStyle(0x120a10, 0.85).fillRect(padX, doorTop + padY, doorW - padX * 2, doorH - padY * 2);
-                d.lineStyle(1, 0xfbbf24, 0.55).strokeRect(padX, doorTop + padY, doorW - padX * 2, doorH - padY * 2);
+                const panelH = kickTop - (doorTop + padY) - 4;
+                if (panelH >= 12) {
+                    d.fillStyle(0x120a10, 1).fillRect(padX, doorTop + padY, doorW - padX * 2, panelH);
+                    d.lineStyle(1, 0xfbbf24, 0.55).strokeRect(padX, doorTop + padY, doorW - padX * 2, panelH);
+                }
 
-                const seamX = isLeft ? doorW - padX : padX;
-                const outerX = isLeft ? padX : doorW - padX;
-                const midY = doorTop + doorH * 0.5;
-                d.lineStyle(1.3, 0xd97706, 0.62)
-                    .beginPath()
-                    .moveTo(outerX, doorTop + 14).lineTo(seamX, midY - 10)
-                    .moveTo(outerX, doorTop + doorH - 14).lineTo(seamX, midY + 10)
-                    .strokePath();
-
-                // Fine fente vitrée chaude près de la jointure centrale
+                // Fine fente vitrée chaude près de la jointure centrale (sur fond opaque)
                 const slitX = isLeft ? doorW - 9 : 5;
-                d.fillStyle(0xfef08a, 0.16).fillRect(slitX, doorTop + 12, 4, doorH - 24);
-                d.lineStyle(1, 0xfbbf24, 0.62).strokeRect(slitX, doorTop + 12, 4, doorH - 24);
+                const slitTop = doorTop + 12;
+                const slitH = kickTop - slitTop - 8;
+                if (slitH >= 10) {
+                    d.fillStyle(0xfef08a, 0.16).fillRect(slitX, slitTop, 4, slitH);
+                    d.lineStyle(1, 0xfbbf24, 0.62).strokeRect(slitX, slitTop, 4, slitH);
+                }
             }
 
             // Baguette laiton sur le bord central de fermeture
             const lipX = isLeft ? doorW - 2.5 : 0;
-            d.fillStyle(0xd97706, 0.95).fillRect(lipX, doorTop + 1, 2.5, doorH - 2);
-            d.fillStyle(0xfef08a, 0.6).fillRect(isLeft ? doorW - 1.5 : 0.8, doorTop + 2, 0.8, doorH - 4);
+            d.fillStyle(0xfbbf24, 0.92).fillRect(lipX, doorTop + 1, 2.5, doorH - 2);
+            d.fillStyle(0xfef08a, 0.65).fillRect(isLeft ? doorW - 1.5 : 0.8, doorTop + 2, 0.8, doorH - 4);
 
             // Bordure dorée de la porte
             d.lineStyle(1.5, 0xfbbf24, 0.82).strokeRoundedRect(0, doorTop, doorW, doorH, radii);
