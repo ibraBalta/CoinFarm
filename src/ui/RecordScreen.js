@@ -1,71 +1,25 @@
-export const UI_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
-export const MONO_FONT = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace';
+import {
+    UI_FONT,
+    MONO_FONT,
+    TEXT_PAD,
+    CRISP_SHADOW,
+    getTextResolution,
+    applyTextResolution,
+    fitTextToWidth,
+    formatRunTime,
+    formatGold
+} from './uiTheme.js';
 
-export function getTextResolution(scene = null) {
-    const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
-    let displayScale = 1;
-
-    if (scene?.scale?.displaySize && scene?.scale?.gameSize?.width) {
-        displayScale = scene.scale.displaySize.width / scene.scale.gameSize.width;
-    } else if (typeof window !== 'undefined') {
-        displayScale = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
-    }
-
-    const effectiveRatio = Math.max(dpr, dpr * displayScale);
-    return effectiveRatio >= 1.25 ? 3 : 2;
-}
-
-export function applyTextResolution(textObj, resolution) {
-    if (!textObj?.active || !textObj.style) return;
-    if (textObj.style.resolution !== resolution) {
-        textObj.setResolution(resolution);
-    }
-}
-
-export function fitTextToWidth(textObj, maxWidth, baseFontSize, minFontSize = 10) {
-    if (!textObj?.active) return 1;
-    const base = Math.round(baseFontSize);
-    const minSize = Math.max(8, Math.round(minFontSize));
-
-    textObj.setScale(1);
-    const currentSize = parseInt(textObj.style?.fontSize, 10);
-    if (currentSize !== base) {
-        textObj.setFontSize(`${base}px`);
-    }
-
-    if (textObj.width <= maxWidth) return 1;
-
-    let size = Math.max(minSize, Math.floor(base * (maxWidth / Math.max(1, textObj.width))));
-    textObj.setFontSize(`${size}px`);
-
-    while (textObj.width > maxWidth && size > minSize) {
-        size -= 1;
-        textObj.setFontSize(`${size}px`);
-    }
-
-    if (textObj.width > maxWidth && textObj.width > 0) {
-        const scale = maxWidth / textObj.width;
-        textObj.setScale(scale);
-        return scale;
-    }
-    return 1;
-}
-
-export function formatRunTime(ms) {
-    if (ms === null || ms === undefined || !Number.isFinite(ms)) {
-        return '--.-- s';
-    }
-    return `${(ms / 1000).toFixed(2)} s`;
-}
-
-export function formatGold(value) {
-    if (!Number.isFinite(value)) return '0';
-    const rounded = Math.round(value * 10) / 10;
-    const raw = Number.isInteger(rounded) ? `${rounded}` : rounded.toFixed(1);
-    const [intPart, decPart] = raw.split('.');
-    const formattedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-    return decPart !== undefined ? `${formattedInt}.${decPart}` : formattedInt;
-}
+// Ré-exports rétrocompatibles pour ne pas casser les imports existants
+export {
+    UI_FONT,
+    MONO_FONT,
+    getTextResolution,
+    applyTextResolution,
+    fitTextToWidth,
+    formatRunTime,
+    formatGold
+};
 
 export class RecordScreen {
     constructor(scene, x, floorY, levelId = 1) {
@@ -145,16 +99,13 @@ export class RecordScreen {
         bg.lineTo(screenW * 0.5 - 20, gainsBoxTop + gainsBoxH * 0.5);
         bg.strokePath();
 
-        const crispShadow = { offsetX: 0, offsetY: 1, color: '#000000', blur: 0, fill: true };
-        const textPad = { x: 3, y: 2 };
-
         this.headerText = scene.add.text(0, screenY - screenH * 0.5 + 13, `★ LEVEL ${levelId} • RECORD ★`, {
             fontFamily: UI_FONT,
             fontSize: '12px',
             fontStyle: 'bold',
             color: '#fbbf24',
-            padding: textPad,
-            shadow: crispShadow,
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
             resolution: this.textResolution
         }).setOrigin(0.5);
         if (typeof this.headerText.setLetterSpacing === 'function') {
@@ -167,7 +118,7 @@ export class RecordScreen {
             fontSize: '11px',
             fontStyle: 'bold',
             color: '#94a3b8',
-            padding: textPad,
+            padding: TEXT_PAD,
             resolution: this.textResolution
         }).setOrigin(0.5);
         if (typeof this.recordLabel.setLetterSpacing === 'function') {
@@ -179,8 +130,8 @@ export class RecordScreen {
             fontSize: '28px',
             fontStyle: 'bold',
             color: '#fef08a',
-            padding: textPad,
-            shadow: crispShadow,
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
             resolution: this.textResolution
         }).setOrigin(0.5);
 
@@ -189,8 +140,8 @@ export class RecordScreen {
             fontSize: '12px',
             fontStyle: 'bold',
             color: '#67e8f9',
-            padding: textPad,
-            shadow: crispShadow,
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
             resolution: this.textResolution
         }).setOrigin(0.5);
 
@@ -199,8 +150,8 @@ export class RecordScreen {
             fontSize: '12px',
             fontStyle: 'bold',
             color: '#fbbf24',
-            padding: textPad,
-            shadow: crispShadow,
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
             resolution: this.textResolution
         }).setOrigin(0.5);
 

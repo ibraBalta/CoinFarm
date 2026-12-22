@@ -5,7 +5,7 @@ import {
     getTextResolution,
     applyTextResolution,
     fitTextToWidth
-} from '../ui/RecordScreen.js';
+} from '../ui/uiTheme.js';
 
 const CRISP_SHADOW = { offsetX: 0, offsetY: 1, color: '#000000', blur: 0, fill: true };
 const TEXT_PAD = { x: 3, y: 2 };
@@ -797,7 +797,7 @@ export class UpgradeBlock {
         pb.fillStyle(0x040812, 0.95).fillRoundedRect(barX, barY, barW, barH, 3.5);
         pb.lineStyle(1, 0x334155, 0.85).strokeRoundedRect(barX, barY, barW, barH, 3.5);
 
-        let ratio = 0;
+        let ratio;
         if (Number.isFinite(maxLv) && maxLv > 0) {
             ratio = Math.max(0, Math.min(1, this.level / maxLv));
         } else {
