@@ -15,7 +15,7 @@ import { LEVEL_11 } from '../levels/level11.js';
 import { LEVEL_12 } from '../levels/level12.js';
 import { LEVEL_13 } from '../levels/level13.js';
 import { LEVEL_14 } from '../levels/level14.js';
-import { LEVELS_6_TO_20 } from '../levels/level6to20.js';
+import { LEVEL_15 } from '../levels/level15.js';
 import { LEVEL_BONUS_1 } from '../levels/levelBonus1.js';
 import { cgSDK } from '../sdk/crazygames.js';
 import { soundFX } from '../audio/SoundFX.js';
@@ -37,11 +37,17 @@ import { formatGold } from '../ui/RecordScreen.js';
 import { LevelEditor } from '../devtools/LevelEditor.js'; // DEVTOOL
 import { DevToolsPanel } from '../devtools/DevToolsPanel.js'; // DEVTOOL
 
-const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 3));
+const TEXT_RESOLUTION = Math.max(1, Math.min(window.devicePixelRatio || 1, 3));
 const REPLAY_SAMPLE_INTERVAL_MS = 40;
 
 const CAMERA_FOLLOW_OFFSET_X = -50;
-const CAMERA_FOLLOW_OFFSET_Y = 100;
+const CAMERA_FOLLOW_OFFSET_Y = 28;
+const CAMERA_FOLLOW_SPEED_X = 12;
+const CAMERA_FOLLOW_FAST_SPEED_X = 36;
+const CAMERA_FAST_VELOCITY_X_THRESHOLD = 300;
+const CAMERA_FOLLOW_SPEED_Y = 18;
+const CAMERA_FOLLOW_FALL_SPEED_Y = 32;
+const CAMERA_FALL_VELOCITY_THRESHOLD = 180;
 
 export class GameScene extends Phaser.Scene {
     constructor() {
@@ -61,8 +67,8 @@ export class GameScene extends Phaser.Scene {
             12: LEVEL_12,
             13: LEVEL_13,
             14: LEVEL_14,
-            bonus_1: LEVEL_BONUS_1,
-            ...LEVELS_6_TO_20
+            15: LEVEL_15,
+            bonus_1: LEVEL_BONUS_1
         };
         this.currentLevelData = LEVEL_1;
         this.activeColliders = [];
@@ -106,6 +112,7 @@ export class GameScene extends Phaser.Scene {
         this.onPageHide = null;
         this._activeCameraWidth = null;
         this._activeCameraHeight = null;
+        this._isCameraFollowing = false;
     }
 
     preload() {
@@ -311,7 +318,7 @@ export class GameScene extends Phaser.Scene {
         this._activeCameraWidth = null;
         this._activeCameraHeight = null;
         this.setupCamera(targetLevel);
-        this.cameras.main.centerOn(this.player.x, this.player.y);
+        this.cameras.main.centerOn(this.player.x - CAMERA_FOLLOW_OFFSET_X, this.player.y - CAMERA_FOLLOW_OFFSET_Y);
         this.refreshAllUI();
         cgSDK.gameplayStart();
     }
@@ -391,6 +398,28 @@ export class GameScene extends Phaser.Scene {
         }
     }
 
+    updateCameraFollow(dtMs) {
+        if (!this.player || !this._isCameraFollowing || this.isRidingElevator || this.levelEditor?.isEditorActive) return;
+
+        const absVx = Math.abs(this.player.vx);
+        const fastXRatio = absVx > CAMERA_FAST_VELOCITY_X_THRESHOLD
+            ? Phaser.Math.Clamp((absVx - CAMERA_FAST_VELOCITY_X_THRESHOLD) / 500, 0, 1)
+            : 0;
+        const speedX = Phaser.Math.Linear(CAMERA_FOLLOW_SPEED_X, CAMERA_FOLLOW_FAST_SPEED_X, fastXRatio);
+
+        const isFalling = !this.player.isGrounded && this.player.vy > CAMERA_FALL_VELOCITY_THRESHOLD;
+        const fallRatio = isFalling
+            ? Phaser.Math.Clamp((this.player.vy - CAMERA_FALL_VELOCITY_THRESHOLD) / 500, 0, 1)
+            : 0;
+        const speedY = Phaser.Math.Linear(CAMERA_FOLLOW_SPEED_Y, CAMERA_FOLLOW_FALL_SPEED_Y, fallRatio);
+
+        const dtSec = dtMs / 1000;
+        const lerpX = 1 - Math.exp(-speedX * dtSec);
+        const lerpY = 1 - Math.exp(-speedY * dtSec);
+
+        this.cameras.main.setLerp(lerpX, lerpY);
+    }
+
     travelToLevelFloor(floorId) {
         if (this.isRidingElevator || this.isDead || this.levelCompleted) return;
         const targetFloor = normalizeLevelId(floorId);
@@ -443,6 +472,7 @@ export class GameScene extends Phaser.Scene {
                 this.elevatorCabinDisplay.setText(goingUp ? `▲ ${shortLbl}` : `▼ ${shortLbl}`);
             }
 
+            this._isCameraFollowing = false;
             this.cameras.main.stopFollow();
             const currentHubH = this.currentLevelData.hub?.height || 720;
             const targetHubH = targetLevel.hub?.height || 720;
@@ -641,8 +671,11 @@ export class GameScene extends Phaser.Scene {
         this._activeCameraWidth = level.worldWidth;
         this._activeCameraHeight = activeHeight;
         this.cameras.main.setBounds(0, 0, level.worldWidth, activeHeight);
-        if (level.worldWidth > this.scale.width || level.worldHeight > this.scale.height) {
-            this.cameras.main.startFollow(this.player, false, 0.14, 0.14);
+        this._isCameraFollowing = level.worldWidth > this.scale.width || level.worldHeight > this.scale.height;
+        if (this._isCameraFollowing) {
+            const initLerpX = 1 - Math.exp(-CAMERA_FOLLOW_SPEED_X / 60);
+            const initLerpY = 1 - Math.exp(-CAMERA_FOLLOW_SPEED_Y / 60);
+            this.cameras.main.startFollow(this.player, false, initLerpX, initLerpY);
             this.cameras.main.setFollowOffset(CAMERA_FOLLOW_OFFSET_X, CAMERA_FOLLOW_OFFSET_Y);
         } else {
             this.cameras.main.stopFollow();
@@ -1166,6 +1199,7 @@ export class GameScene extends Phaser.Scene {
         );
 
         this.updateCameraZoneBounds();
+        this.updateCameraFollow(clampedDelta);
         this.updateElevatorProximity();
         this.updateLevelRunTracking(clampedDelta);
         this.checkGoalOverlap();
