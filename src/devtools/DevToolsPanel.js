@@ -49,6 +49,7 @@ export class DevToolsPanel {
             return;
         }
 
+        this.setDropdownOpen(false);
         if (this.scene.addGold) {
             this.scene.addGold(amount, true, true);
         } else if (this.scene.progress) {
@@ -59,6 +60,7 @@ export class DevToolsPanel {
     }
 
     resetGoldToZero() {
+        this.setDropdownOpen(false);
         this.scene.hud?.clearRewardFx?.();
         if (this.scene.setGold) {
             this.scene.setGold(0, true);
@@ -223,6 +225,7 @@ export class DevToolsPanel {
         this.maxLevelBtn = makeBtn('⬆️ Max Current Level', '#4c1d95', '#ddd6fe', '#8b5cf6');
         this.maxLevelBtn.addEventListener('click', (e) => {
             e.stopPropagation();
+            this.setDropdownOpen(false);
             if (this.scene.maxCurrentLevel) {
                 this.scene.maxCurrentLevel();
             }
@@ -232,6 +235,7 @@ export class DevToolsPanel {
         this.maxAllLevelsBtn = makeBtn('👑 Max All Levels', '#312e81', '#c7d2fe', '#6366f1');
         this.maxAllLevelsBtn.addEventListener('click', (e) => {
             e.stopPropagation();
+            this.setDropdownOpen(false);
             if (this.scene.maxAllLevels) {
                 this.scene.maxAllLevels();
             }
@@ -241,9 +245,11 @@ export class DevToolsPanel {
         this.resetBtn = makeBtn('🔄 Reset Game', '#7f1d1d', '#fecaca', '#ef4444');
         this.resetBtn.addEventListener('click', (e) => {
             e.stopPropagation();
+            this.setDropdownOpen(false);
             if (this.scene.resetGameProgress) {
                 this.scene.resetGameProgress();
             }
+            this.syncActiveLevel();
             this.releaseFocus();
         });
 
@@ -251,6 +257,7 @@ export class DevToolsPanel {
         this.resetKeep5Btn.title = 'Reset gold and levels 6+ (keep levels 1-5 and skills)';
         this.resetKeep5Btn.addEventListener('click', (e) => {
             e.stopPropagation();
+            this.setDropdownOpen(false);
             if (this.scene.resetAfterLevel5) {
                 this.scene.resetAfterLevel5();
             }
@@ -262,6 +269,7 @@ export class DevToolsPanel {
         this.resetThisLevelBtn.title = 'Reset upgrades, record, replay and completion for the current level (keeps gold)';
         this.resetThisLevelBtn.addEventListener('click', (e) => {
             e.stopPropagation();
+            this.setDropdownOpen(false);
             if (this.scene.resetCurrentLevel) {
                 this.scene.resetCurrentLevel();
             }
@@ -273,6 +281,7 @@ export class DevToolsPanel {
         this.resetNextLevelsBtn.title = 'Reset upgrades, record, replay and completion for the current level and all higher levels (keeps gold)';
         this.resetNextLevelsBtn.addEventListener('click', (e) => {
             e.stopPropagation();
+            this.setDropdownOpen(false);
             if (this.scene.resetFromCurrentLevel) {
                 this.scene.resetFromCurrentLevel();
             }

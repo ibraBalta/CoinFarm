@@ -474,7 +474,7 @@ export class ProgressManager {
         }
 
         this.unlockedLevel = MAX_AVAILABLE_LEVEL;
-        for (let id = 1; id < MAX_AVAILABLE_LEVEL; id++) {
+        for (let id = 1; id <= MAX_AVAILABLE_LEVEL; id++) {
             if (!this.completedLevels.includes(id)) {
                 this.completedLevels.push(id);
             }
@@ -991,7 +991,7 @@ export class ProgressManager {
 
     unlockAllLevels() {
         this.unlockedLevel = MAX_AVAILABLE_LEVEL;
-        for (let id = 1; id < MAX_AVAILABLE_LEVEL; id++) {
+        for (let id = 1; id <= MAX_AVAILABLE_LEVEL; id++) {
             if (!this.completedLevels.includes(id)) {
                 this.completedLevels.push(id);
             }

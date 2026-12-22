@@ -106,6 +106,9 @@ export class GameScene extends Phaser.Scene {
         this._lastRecordedTimeMs = 0;
         this.currentRunRecording = [];
         this.activeWorldFx = new Set();
+        this._pendingActionTimer = null;
+        this._elevatorArrivalTimer = null;
+        this._pendingDeathBurst = null;
         this.unsubscribeSettings = null;
         this.onVisibilityChange = null;
         this.onPageHide = null;
@@ -167,7 +170,8 @@ export class GameScene extends Phaser.Scene {
             this.isRidingElevator = true;
             this.hud.syncVisibility();
             soundFX.playElevatorArrive();
-            this.time.delayedCall(120, () => {
+            this._elevatorArrivalTimer = this.time.delayedCall(120, () => {
+                this._elevatorArrivalTimer = null;
                 this.builder.setElevatorDoorsClosed(false, 260, () => {
                     this.isRidingElevator = false;
                     this.jumpWasDown = Boolean(
@@ -211,6 +215,18 @@ export class GameScene extends Phaser.Scene {
         this.devToolsPanel = new DevToolsPanel(this, this.levelEditor); // DEVTOOL
 
         this.events.once('shutdown', () => {
+            if (this._pendingActionTimer) {
+                this._pendingActionTimer.remove(false);
+                this._pendingActionTimer = null;
+            }
+            if (this._elevatorArrivalTimer) {
+                this._elevatorArrivalTimer.remove(false);
+                this._elevatorArrivalTimer = null;
+            }
+            if (this._pendingDeathBurst) {
+                this._pendingDeathBurst.destroy();
+                this._pendingDeathBurst = null;
+            }
             this.progress.flushPendingSave(true);
             this.clearWorldFx();
             this.hud?.destroy();
@@ -239,6 +255,71 @@ export class GameScene extends Phaser.Scene {
             if (obj && obj.active) obj.destroy();
         });
         this.activeWorldFx.clear();
+    }
+
+    cancelPendingActions() {
+        if (this._pendingActionTimer) {
+            this._pendingActionTimer.remove(false);
+            this._pendingActionTimer = null;
+        }
+        if (this._elevatorArrivalTimer) {
+            this._elevatorArrivalTimer.remove(false);
+            this._elevatorArrivalTimer = null;
+        }
+        if (this._pendingDeathBurst) {
+            this._pendingDeathBurst.destroy();
+            this._pendingDeathBurst = null;
+        }
+        this.hud?.clearRewardFx?.();
+        this.clearWorldFx();
+        const cancelTargets = [
+            this.player,
+            this.cameras?.main,
+            this.elevatorCabin,
+            this.elevatorDoorContainer,
+            this.elevatorShaftMask
+        ].filter(Boolean);
+        if (cancelTargets.length > 0) {
+            this.tweens.killTweensOf(cancelTargets);
+        }
+        this.isDead = false;
+        this.levelCompleted = false;
+        this.isRidingElevator = false;
+        this.inLevel = false;
+        this.levelRunTimeMs = 0;
+        this._lastRecordedTimeMs = 0;
+        this.currentRunRecording = [];
+        this.hud?.setElevatorVisible(false);
+    }
+
+    getLevelUpgradeIds(level = this.currentLevelData) {
+        const ids = new Set();
+        (level?.platforms || []).forEach((p) => {
+            if (p?.type !== 'upgrade_block') return;
+            if (p.upgradeId) ids.add(p.upgradeId);
+            if (p.id) ids.add(p.id);
+        });
+        if (level === this.currentLevelData && Array.isArray(this.upgradeBlocks)) {
+            this.upgradeBlocks.forEach((ub) => {
+                if (ub?.upgradeId) ids.add(ub.upgradeId);
+            });
+        }
+        return [...ids];
+    }
+
+    refreshWorldDisplays() {
+        this.upgradeBlocks?.forEach((ub) => {
+            const lvl = this.progress.getUpgradeLevel(ub.upgradeId, ub.levelId);
+            ub.refreshInfo?.(lvl, this.progress.gold);
+        });
+        if (this.recordScreen) {
+            const lvlId = this.currentLevelId;
+            this.recordScreen.updateData?.(
+                this.progress.getBestTimeMs(lvlId),
+                this.progress.getCloneGoldPerRun(lvlId),
+                this.progress.getGoldPerRun(lvlId)
+            );
+        }
     }
 
     getAvailableLevels() {
@@ -276,17 +357,15 @@ export class GameScene extends Phaser.Scene {
         const targetLevel = this.levelsById[targetId];
         if (!targetLevel) return;
 
-        this.hud?.clearRewardFx();
-        this.clearWorldFx();
+        const wasRidingElevator = this.isRidingElevator;
+        this.cancelPendingActions();
         this.tweens.killAll();
-        this.isDead = false;
-        this.levelCompleted = false;
-        this.isRidingElevator = false;
-        this.inLevel = false;
-        this.levelRunTimeMs = 0;
-        this._lastRecordedTimeMs = 0;
-        this.currentRunRecording = [];
-        this.hud?.setElevatorVisible(false);
+
+        if (wasRidingElevator) {
+            this.progress.snapshotLevelCloneTimers(this.currentLevelId, this.clones);
+            this.scene.restart({ levelData: targetLevel, arrivingFromFloor: null });
+            return;
+        }
 
         const entrancePos = this.getLevelEntrancePosition(targetLevel);
 
@@ -328,12 +407,14 @@ export class GameScene extends Phaser.Scene {
         this.setupCamera(targetLevel);
         this.cameras.main.centerOn(this.player.x - CAMERA_FOLLOW_OFFSET_X, this.player.y - CAMERA_FOLLOW_OFFSET_Y);
         this.refreshAllUI();
+        this.refreshWorldDisplays();
         cgSDK.gameplayStart();
     }
 
     unlockAllLevels() {
         this.progress.unlockAllLevels();
         this.refreshAllUI();
+        this.refreshWorldDisplays();
         if (this.player) {
             this.spawnCelebrationText(this.player.x, this.player.y - 54, '🔓 ALL LEVELS UNLOCKED!', '#67e8f9');
         }
@@ -341,15 +422,14 @@ export class GameScene extends Phaser.Scene {
 
     maxCurrentLevel() {
         const levelId = this.currentLevelId;
-        const levelUpgradeIds = (this.currentLevelData?.platforms || [])
-            .filter((p) => p.type === 'upgrade_block' && p.id)
-            .map((p) => p.id);
+        const levelUpgradeIds = this.getLevelUpgradeIds(this.currentLevelData);
 
         this.progress.maxLevelUpgrades(levelId, levelUpgradeIds);
         this.player?.unlockAbility('dash', this.progress.hasDash);
         this.player?.unlockAbility('wallJump', this.progress.hasWallJump);
         this.syncClones(false);
         this.refreshAllUI();
+        this.refreshWorldDisplays();
 
         if (this.player) {
             this.spawnCelebrationText(this.player.x, this.player.y - 54, `⬆️ ${formatFloorLabel(levelId)} MAXED!`, '#c4b5fd');
@@ -360,10 +440,7 @@ export class GameScene extends Phaser.Scene {
         const extraUpgradeIdsByLevel = {};
         Object.keys(this.levelsById).forEach((key) => {
             const id = normalizeLevelId(key);
-            const platforms = this.levelsById[id]?.platforms || [];
-            extraUpgradeIdsByLevel[id] = platforms
-                .filter((p) => p.type === 'upgrade_block' && p.id)
-                .map((p) => p.id);
+            extraUpgradeIdsByLevel[id] = this.getLevelUpgradeIds(this.levelsById[id]);
         });
 
         this.progress.maxAllLevelsUpgrades(extraUpgradeIdsByLevel);
@@ -371,6 +448,7 @@ export class GameScene extends Phaser.Scene {
         this.player?.unlockAbility('wallJump', this.progress.hasWallJump);
         this.syncClones(false);
         this.refreshAllUI();
+        this.refreshWorldDisplays();
 
         if (this.player) {
             this.spawnCelebrationText(this.player.x, this.player.y - 54, '👑 ALL LEVELS MAXED!', '#c7d2fe');
@@ -640,18 +718,7 @@ export class GameScene extends Phaser.Scene {
             this.hud.refreshAll();
             return;
         }
-        this.upgradeBlocks?.forEach((ub) => {
-            const lvl = this.progress.getUpgradeLevel(ub.upgradeId, ub.levelId);
-            ub.refreshInfo(lvl, this.progress.gold);
-        });
-        if (this.recordScreen) {
-            const lvlId = this.currentLevelId;
-            this.recordScreen.updateData(
-                this.progress.getBestTimeMs(lvlId),
-                this.progress.getCloneGoldPerRun(lvlId),
-                this.progress.getGoldPerRun(lvlId)
-            );
-        }
+        this.refreshWorldDisplays();
     }
 
     addGold(amount, popHud = true, immediateSave = false) {
@@ -662,36 +729,147 @@ export class GameScene extends Phaser.Scene {
         this.refreshAllUI();
     }
 
-    resetGameProgress() {
-        this.progress.clearStorage();
-        this.levelCompleted = false;
-        this.isDead = false;
-        this.player.unlockAbility('dash', false);
-        this.player.unlockAbility('wallJump', false);
-        this.syncClones(true);
-        this.respawnPlayer(false);
+    setGold(amount, immediateSave = true) {
+        const nextGold = Math.max(0, Math.round((Number(amount) || 0) * 1000) / 1000);
+        this.progress.gold = nextGold;
+        this.progress.save(false, 1, immediateSave);
+        if (this.hud) {
+            this.hud._lastObservedGold = nextGold;
+        }
         this.refreshAllUI();
+        this.refreshWorldDisplays();
     }
 
-    resetAfterLevel5() {
-        this.hud?.clearRewardFx?.();
-        this.progress.resetProgressKeepLevelsAndSkills(5);
-        this.levelCompleted = false;
-        this.isDead = false;
-        this.isRidingElevator = false;
-        this.hud?.setElevatorVisible(false);
-        this.player.setVisible(true);
-        this.player.unlockAbility('dash', this.progress.hasDash);
-        this.player.unlockAbility('wallJump', this.progress.hasWallJump);
+    resetGameProgress() {
+        const wasRidingElevator = this.isRidingElevator;
+        this.progress.clearStorage();
+        this.cancelPendingActions();
 
-        if (getFloorOrder(this.currentLevelId) > getFloorOrder(5) && !this.progress.isLevelUnlocked(this.currentLevelId)) {
-            this.teleportToLevel(this.progress.unlockedLevel);
+        if (wasRidingElevator) {
+            this.scene.restart({ levelData: this.levelsById[1], arrivingFromFloor: null });
+            return;
+        }
+
+        this.player.setVisible(true);
+        this.player.unlockAbility('dash', false);
+        this.player.unlockAbility('wallJump', false);
+
+        if (this.currentLevelId !== 1) {
+            this.teleportToLevel(1);
             return;
         }
 
         this.syncClones(true);
         this.respawnPlayer(false);
         this.refreshAllUI();
+        this.refreshWorldDisplays();
+        cgSDK.gameplayStart();
+    }
+
+    resetAfterLevel5() {
+        const wasRidingElevator = this.isRidingElevator;
+        this.progress.resetProgressKeepLevelsAndSkills(5);
+        this.cancelPendingActions();
+
+        const safeLevelId = (getFloorOrder(this.currentLevelId) > getFloorOrder(5) && !this.progress.isLevelUnlocked(this.currentLevelId))
+            ? this.progress.unlockedLevel
+            : this.currentLevelId;
+
+        if (wasRidingElevator) {
+            const targetLevel = this.levelsById[safeLevelId] || this.levelsById[1];
+            this.scene.restart({ levelData: targetLevel, arrivingFromFloor: null });
+            return;
+        }
+
+        this.player.setVisible(true);
+        this.player.unlockAbility('dash', this.progress.hasDash);
+        this.player.unlockAbility('wallJump', this.progress.hasWallJump);
+
+        if (safeLevelId !== this.currentLevelId) {
+            this.teleportToLevel(safeLevelId);
+            return;
+        }
+
+        this.syncClones(true);
+        this.respawnPlayer(false);
+        this.refreshAllUI();
+        this.refreshWorldDisplays();
+        cgSDK.gameplayStart();
+    }
+
+    resetCurrentLevel() {
+        const wasRidingElevator = this.isRidingElevator;
+        const levelId = this.currentLevelId;
+        const extraUpgradeIds = this.getLevelUpgradeIds(this.currentLevelData);
+
+        this.progress.resetLevelProgress(levelId, extraUpgradeIds);
+        this.cancelPendingActions();
+
+        if (wasRidingElevator) {
+            const targetId = this.progress.isLevelUnlocked(levelId) ? levelId : 1;
+            const targetLevel = this.levelsById[targetId] || this.levelsById[1];
+            this.scene.restart({ levelData: targetLevel, arrivingFromFloor: null });
+            return;
+        }
+
+        this.player.setVisible(true);
+        this.player.unlockAbility('dash', this.progress.hasDash);
+        this.player.unlockAbility('wallJump', this.progress.hasWallJump);
+        this.syncClones(true);
+        this.respawnPlayer(false);
+        this.refreshAllUI();
+        this.refreshWorldDisplays();
+
+        if (this.player) {
+            this.spawnCelebrationText(this.player.x, this.player.y - 54, `↺ ${formatFloorLabel(levelId)} RESET`, '#fecdd3');
+        }
+        cgSDK.gameplayStart();
+    }
+
+    resetFromCurrentLevel() {
+        const wasRidingElevator = this.isRidingElevator;
+        const levelId = this.currentLevelId;
+        const targetOrder = getFloorOrder(levelId);
+        const extraIdsSet = new Set();
+
+        Object.keys(this.levelsById).forEach((key) => {
+            const id = normalizeLevelId(key);
+            if (getFloorOrder(id) >= targetOrder) {
+                this.getLevelUpgradeIds(this.levelsById[id]).forEach((uId) => extraIdsSet.add(uId));
+            }
+        });
+
+        this.progress.resetFromLevelProgress(levelId, [...extraIdsSet]);
+        this.cancelPendingActions();
+
+        const safeLevelId = this.progress.isLevelUnlocked(levelId)
+            ? levelId
+            : this.progress.unlockedLevel;
+
+        if (wasRidingElevator) {
+            const targetLevel = this.levelsById[safeLevelId] || this.levelsById[1];
+            this.scene.restart({ levelData: targetLevel, arrivingFromFloor: null });
+            return;
+        }
+
+        this.player.setVisible(true);
+        this.player.unlockAbility('dash', this.progress.hasDash);
+        this.player.unlockAbility('wallJump', this.progress.hasWallJump);
+
+        if (safeLevelId !== levelId) {
+            this.teleportToLevel(safeLevelId);
+            return;
+        }
+
+        this.syncClones(true);
+        this.respawnPlayer(false);
+        this.refreshAllUI();
+        this.refreshWorldDisplays();
+
+        if (this.player) {
+            this.spawnCelebrationText(this.player.x, this.player.y - 54, `⏭️ ${formatFloorLabel(levelId)}+ RESET`, '#ffedd5');
+        }
+        cgSDK.gameplayStart();
     }
 
     setupCamera(level) {
@@ -754,6 +932,7 @@ export class GameScene extends Phaser.Scene {
         this._activeCameraHeight = null;
         this.updateCameraZoneBounds();
         this.refreshAllUI();
+        this.refreshWorldDisplays();
 
         if (resetPlayer && newLevelData.spawn) {
             this.player.resetState(newLevelData.spawn.x, newLevelData.spawn.y);
@@ -792,6 +971,15 @@ export class GameScene extends Phaser.Scene {
         if (this.isDead || this.levelCompleted || this.isRidingElevator) return;
         this.isDead = true;
 
+        if (this._pendingActionTimer) {
+            this._pendingActionTimer.remove(false);
+            this._pendingActionTimer = null;
+        }
+        if (this._pendingDeathBurst) {
+            this._pendingDeathBurst.destroy();
+            this._pendingDeathBurst = null;
+        }
+
         const hub = this.currentLevelData.hub;
         const hasStage = Boolean(hub?.hasStage !== false && hub?.entryX != null);
         const wasInCampaignLevel = this.isCampaignMap() && hasStage && (this.inLevel || this.player.x >= hub.entryX - 40);
@@ -814,13 +1002,18 @@ export class GameScene extends Phaser.Scene {
             emitting: false
         }).setDepth(20);
         burst.explode(16);
+        this._pendingDeathBurst = burst;
 
         this.player.setVisible(false);
         this.player.vx = 0;
         this.player.vy = 0;
 
-        this.time.delayedCall(420, () => {
-            burst.destroy();
+        this._pendingActionTimer = this.time.delayedCall(420, () => {
+            this._pendingActionTimer = null;
+            if (this._pendingDeathBurst) {
+                this._pendingDeathBurst.destroy();
+                this._pendingDeathBurst = null;
+            }
             this.player.setVisible(true);
             this.respawnPlayer(wasInCampaignLevel);
             this.isDead = false;
@@ -962,6 +1155,11 @@ export class GameScene extends Phaser.Scene {
         if (this.levelCompleted || this.isDead || this.isRidingElevator) return;
         this.levelCompleted = true;
 
+        if (this._pendingActionTimer) {
+            this._pendingActionTimer.remove(false);
+            this._pendingActionTimer = null;
+        }
+
         const campaign = this.isCampaignMap();
         const finalTimeMs = Math.max(100, Math.round(this.levelRunTimeMs));
 
@@ -1077,7 +1275,8 @@ export class GameScene extends Phaser.Scene {
         this.currentRunRecording = [];
         this.refreshAllUI();
 
-        this.time.delayedCall(isFirstClear ? 1450 : 950, () => {
+        this._pendingActionTimer = this.time.delayedCall(isFirstClear ? 1450 : 950, () => {
+            this._pendingActionTimer = null;
             this.respawnPlayer(campaign);
             this.levelCompleted = false;
             cgSDK.gameplayStart();
