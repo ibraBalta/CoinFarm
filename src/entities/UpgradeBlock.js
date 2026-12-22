@@ -1,8 +1,14 @@
 import { soundFX } from '../audio/SoundFX.js';
-import { formatGold } from '../ui/RecordScreen.js';
+import {
+    formatGold,
+    UI_FONT,
+    getTextResolution,
+    applyTextResolution,
+    fitTextToWidth
+} from '../ui/RecordScreen.js';
 
-const TEXT_RESOLUTION = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
-const UI_FONT = 'system-ui, -apple-system, sans-serif';
+const CRISP_SHADOW = { offsetX: 0, offsetY: 1, color: '#000000', blur: 0, fill: true };
+const TEXT_PAD = { x: 3, y: 2 };
 
 const BLOCK_THEME = {
     frameColor: 0xfbbf24,
@@ -501,12 +507,19 @@ export class UpgradeBlock {
         this.def = UPGRADE_DEFINITIONS[this.upgradeId] || UPGRADE_DEFINITIONS.gold_per_run;
         this.level = initialLevel;
         this.lastHitAt = 0;
+        this._lastGold = currentGold;
+        this.textResolution = getTextResolution(scene);
 
-        this.boxW = Math.max(128, platformData.width);
-        this.boxH = Math.max(136, platformData.height);
+        this._lastVisualKey = '';
+        this._lastLevelKey = '';
+        this._lastValueKey = '';
+        this._lastPriceKey = '';
 
-        const cx = platformData.x + platformData.width * 0.5;
-        const cy = platformData.y + platformData.height * 0.5;
+        this.boxW = Math.round(Math.max(128, platformData.width));
+        this.boxH = Math.round(Math.max(136, platformData.height));
+
+        const cx = Math.round(platformData.x + platformData.width * 0.5);
+        const cy = Math.round(platformData.y + platformData.height * 0.5);
         this.cx = cx;
         this.cy = cy;
 
@@ -524,49 +537,62 @@ export class UpgradeBlock {
         this.progressBarGraphics = scene.add.graphics();
         this.bumperPad = scene.add.graphics();
 
-        const hh = this.boxH * 0.5;
+        const hh = Math.round(this.boxH * 0.5);
 
-        this.signY = -hh - 18;
+        this.signY = -hh - 19;
         this.titleText = scene.add.text(0, this.signY, this.def.title, {
             fontFamily: UI_FONT,
-            fontSize: '11px',
-            fontWeight: '900',
+            fontSize: '12px',
+            fontStyle: 'bold',
             color: BLOCK_THEME.textHex,
-            resolution: TEXT_RESOLUTION
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
+            resolution: this.textResolution
         }).setOrigin(0.5);
+        if (typeof this.titleText.setLetterSpacing === 'function') {
+            this.titleText.setLetterSpacing(0.4);
+        }
 
         this.levelText = scene.add.text(0, -hh + 13, '', {
             fontFamily: UI_FONT,
-            fontSize: '10.5px',
-            fontWeight: '900',
+            fontSize: '11px',
+            fontStyle: 'bold',
             color: BLOCK_THEME.subTextHex,
-            resolution: TEXT_RESOLUTION
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
+            resolution: this.textResolution
         }).setOrigin(0.5);
 
-        this.currentValueText = scene.add.text(0, -16, '', {
+        this.currentValueText = scene.add.text(0, -15, '', {
             fontFamily: UI_FONT,
-            fontSize: '20px',
-            fontWeight: '900',
+            fontSize: '22px',
+            fontStyle: 'bold',
             color: BLOCK_THEME.currentValueHex,
-            resolution: TEXT_RESOLUTION
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
+            resolution: this.textResolution
         }).setOrigin(0.5);
 
-        this.nextValueText = scene.add.text(0, 14, '', {
+        this.nextValueText = scene.add.text(0, 15, '', {
             fontFamily: UI_FONT,
-            fontSize: '13.5px',
-            fontWeight: '900',
+            fontSize: '14px',
+            fontStyle: 'bold',
             color: BLOCK_THEME.nextValueHex,
-            resolution: TEXT_RESOLUTION
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
+            resolution: this.textResolution
         }).setOrigin(0.5);
 
-        this.priceGroup = scene.add.container(0, hh - 25);
+        this.priceGroup = scene.add.container(0, hh - 24);
         this.priceCoinGraphics = scene.add.graphics();
         this.priceText = scene.add.text(0, 0, '', {
             fontFamily: UI_FONT,
-            fontSize: '13.5px',
-            fontWeight: '900',
+            fontSize: '14px',
+            fontStyle: 'bold',
             color: BLOCK_THEME.affordableHex,
-            resolution: TEXT_RESOLUTION
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
+            resolution: this.textResolution
         }).setOrigin(0.5);
         this.priceGroup.add([this.priceCoinGraphics, this.priceText]);
 
@@ -582,7 +608,6 @@ export class UpgradeBlock {
             this.priceGroup
         ]);
 
-        this.drawPod(currentGold);
         this.refreshInfo(this.level, currentGold);
 
         scene.tweens.add({
@@ -597,15 +622,35 @@ export class UpgradeBlock {
         });
     }
 
+    refreshTextResolution() {
+        const nextRes = getTextResolution(this.scene);
+        if (nextRes === this.textResolution) return;
+        this.textResolution = nextRes;
+
+        [
+            this.titleText,
+            this.levelText,
+            this.currentValueText,
+            this.nextValueText,
+            this.priceText
+        ].forEach((t) => applyTextResolution(t, nextRes));
+
+        this._lastVisualKey = '';
+        this._lastLevelKey = '';
+        this._lastValueKey = '';
+        this._lastPriceKey = '';
+        this.refreshInfo(this.level, this._lastGold);
+    }
+
     drawCeilingMounts() {
         const g = this.mountGraphics;
         g.clear();
-        const signTopLocalY = -this.boxH * 0.5 - 31;
+        const signTopLocalY = -Math.round(this.boxH * 0.5) - 33;
         const ceilingWorldY = 28;
         const ceilingLocalY = ceilingWorldY - this.cy;
 
         if (ceilingLocalY < signTopLocalY - 10) {
-            const railOffset = this.boxW * 0.28;
+            const railOffset = Math.round(this.boxW * 0.28);
             g.lineStyle(2, 0x334155, 0.5)
                 .beginPath()
                 .moveTo(-railOffset, ceilingLocalY).lineTo(-railOffset, signTopLocalY)
@@ -629,8 +674,8 @@ export class UpgradeBlock {
     drawPod(currentGold) {
         const w = this.boxW;
         const h = this.boxH;
-        const hw = w * 0.5;
-        const hh = h * 0.5;
+        const hw = Math.round(w * 0.5);
+        const hh = Math.round(h * 0.5);
         const cost = this.getCost();
         const maxed = this.isMaxed();
         const hideLevel = Boolean(this.def.hideLevel);
@@ -650,8 +695,9 @@ export class UpgradeBlock {
         g.clear();
 
         const signW = Math.max(w + 6, Math.ceil(this.titleText.width) + 22);
-        const signH = 26;
-        const signTop = -hh - 31;
+        const signHalfW = Math.round(signW * 0.5);
+        const signH = 28;
+        const signTop = -hh - 33;
         const signBottom = signTop + signH;
 
         g.fillStyle(BLOCK_THEME.bracketColor, 1)
@@ -661,14 +707,14 @@ export class UpgradeBlock {
             .strokeRect(-30, signBottom - 1, 8, 7)
             .strokeRect(22, signBottom - 1, 8, 7);
 
-        g.fillStyle(0x020617, 0.45).fillRoundedRect(-signW * 0.5 + 3, signTop + 4, signW, signH, 8);
-        g.fillStyle(BLOCK_THEME.bodyColor, 0.98).fillRoundedRect(-signW * 0.5, signTop, signW, signH, 8);
-        g.fillStyle(BLOCK_THEME.headerColor, 0.92).fillRoundedRect(-signW * 0.5 + 3, signTop + 3, signW - 6, signH - 6, 5);
-        g.lineStyle(2, BLOCK_THEME.frameColor, 0.95).strokeRoundedRect(-signW * 0.5, signTop, signW, signH, 8);
+        g.fillStyle(0x020617, 0.45).fillRoundedRect(-signHalfW + 3, signTop + 4, signW, signH, 8);
+        g.fillStyle(BLOCK_THEME.bodyColor, 0.98).fillRoundedRect(-signHalfW, signTop, signW, signH, 8);
+        g.fillStyle(BLOCK_THEME.headerColor, 0.92).fillRoundedRect(-signHalfW + 3, signTop + 3, signW - 6, signH - 6, 5);
+        g.lineStyle(2, BLOCK_THEME.frameColor, 0.95).strokeRoundedRect(-signHalfW, signTop, signW, signH, 8);
 
         g.fillStyle(BLOCK_THEME.frameColor, 0.9)
-            .fillCircle(-signW * 0.5 + 6, signTop + signH * 0.5, 1.8)
-            .fillCircle(signW * 0.5 - 6, signTop + signH * 0.5, 1.8);
+            .fillCircle(-signHalfW + 6, signTop + Math.round(signH * 0.5), 1.8)
+            .fillCircle(signHalfW - 6, signTop + Math.round(signH * 0.5), 1.8);
 
         g.fillStyle(0x020617, 0.5).fillRoundedRect(-hw + 4, -hh + 6, w, h, 14);
         g.fillStyle(BLOCK_THEME.bracketColor, 1)
@@ -678,7 +724,7 @@ export class UpgradeBlock {
         g.fillStyle(BLOCK_THEME.bodyColor, 0.98).fillRoundedRect(-hw, -hh, w, h, 14);
 
         if (!hideLevel) {
-            const headerH = 31;
+            const headerH = 34;
             g.fillStyle(BLOCK_THEME.headerColor, 1)
                 .fillRoundedRect(-hw + 3, -hh + 3, w - 6, headerH, { tl: 11, tr: 11, bl: 4, br: 4 });
             g.lineStyle(1, BLOCK_THEME.frameColor, 0.35)
@@ -688,8 +734,8 @@ export class UpgradeBlock {
                 .strokePath();
         }
 
-        const screenTop = hideLevel ? -hh + 10 : -hh + 38;
-        const screenH = hideLevel ? h - 55 : 62;
+        const screenTop = hideLevel ? -hh + 10 : -hh + 40;
+        const screenH = hideLevel ? h - 55 : 60;
         g.fillStyle(BLOCK_THEME.screenColor, 0.98)
             .fillRoundedRect(-hw + 8, screenTop, w - 16, screenH, 8);
         g.lineStyle(1.4, BLOCK_THEME.frameColor, 0.55)
@@ -713,7 +759,7 @@ export class UpgradeBlock {
             .closePath()
             .fillPath();
 
-        const priceBoxTop = hh - 39;
+        const priceBoxTop = hh - 38;
         const priceBoxH = 27;
         const priceFill = maxed ? 0x1e1b4b : (affordable ? 0x064e3b : BLOCK_THEME.headerColor);
         const priceStroke = maxed ? 0xa78bfa : (affordable ? 0x34d399 : BLOCK_THEME.frameColor);
@@ -740,13 +786,13 @@ export class UpgradeBlock {
         if (this.def.hideLevel) return;
 
         const w = this.boxW;
-        const hw = w * 0.5;
-        const hh = this.boxH * 0.5;
+        const hw = Math.round(w * 0.5);
+        const hh = Math.round(this.boxH * 0.5);
 
         const barW = w - 24;
         const barH = 7;
         const barX = -hw + 12;
-        const barY = -hh + 22;
+        const barY = -hh + 24;
 
         pb.fillStyle(0x040812, 0.95).fillRoundedRect(barX, barY, barW, barH, 3.5);
         pb.lineStyle(1, 0x334155, 0.85).strokeRoundedRect(barX, barY, barW, barH, 3.5);
@@ -765,7 +811,7 @@ export class UpgradeBlock {
             const topHighlight = maxed ? 0xddd6fe : 0xfef08a;
 
             pb.fillStyle(mainFill, 1).fillRoundedRect(barX + 1, barY + 1, fillW, barH - 2, 2.5);
-            pb.fillStyle(topHighlight, 0.65).fillRoundedRect(barX + 2, barY + 1.2, Math.max(2, fillW - 2), 2, 1);
+            pb.fillStyle(topHighlight, 0.65).fillRoundedRect(barX + 2, barY + 1, Math.max(2, fillW - 2), 2, 1);
         }
 
         if (Number.isFinite(maxLv) && maxLv > 1 && maxLv <= 10) {
@@ -781,6 +827,7 @@ export class UpgradeBlock {
     }
 
     refreshInfo(level, currentGold) {
+        this._lastGold = currentGold;
         const maxLv = this.getMaxLevel();
         this.level = Number.isFinite(maxLv) ? Math.min(level, maxLv) : level;
         const cost = this.getCost();
@@ -788,103 +835,115 @@ export class UpgradeBlock {
         const hideLevel = Boolean(this.def.hideLevel);
         const singleValue = Boolean(this.def.singleValue);
         const affordable = !maxed && cost !== null && currentGold >= cost;
-        const hh = this.boxH * 0.5;
+        const hh = Math.round(this.boxH * 0.5);
 
-        this.titleText.setText(this.def.title);
+        if (this.titleText.text !== this.def.title) {
+            this.titleText.setText(this.def.title);
+        }
         this.titleText.setColor(BLOCK_THEME.textHex);
 
         if (hideLevel) {
             this.levelText.setVisible(false);
-            this.levelText.setText('');
+            if (this.levelText.text !== '') this.levelText.setText('');
         } else {
             this.levelText.setVisible(true);
+            let nextLevelLabel = `LV. ${this.level}`;
             if (maxLv === 1) {
                 const scopeLabel = this.def.scope === 'global' ? 'GLOBAL' : 'SKILL';
-                this.levelText.setText(`${scopeLabel} • ${this.level} / 1`);
+                nextLevelLabel = `${scopeLabel} • ${this.level} / 1`;
             } else if (Number.isFinite(maxLv)) {
-                this.levelText.setText(`LV. ${this.level} / ${maxLv}`);
-            } else {
-                this.levelText.setText(`LV. ${this.level}`);
+                nextLevelLabel = `LV. ${this.level} / ${maxLv}`;
             }
-            this.levelText.setColor(maxed ? BLOCK_THEME.maxedHex : BLOCK_THEME.subTextHex);
+            const levelKey = `${nextLevelLabel}|${maxed}|${this.textResolution}`;
+            if (levelKey !== this._lastLevelKey) {
+                this._lastLevelKey = levelKey;
+                this.levelText.setText(nextLevelLabel);
+                this.levelText.setColor(maxed ? BLOCK_THEME.maxedHex : BLOCK_THEME.subTextHex);
+                fitTextToWidth(this.levelText, this.boxW - 20, 11, 9);
+            }
         }
 
         const maxInnerW = this.boxW - 22;
         const currentLabel = typeof this.def.formatCurrent === 'function'
             ? this.def.formatCurrent(this.level, this.levelId)
             : this.def.formatCenter(this.level, this.levelId);
+        const nextLabel = (!maxed && !singleValue && typeof this.def.formatNext === 'function')
+            ? this.def.formatNext(this.level, this.levelId)
+            : '';
 
-        const screenTop = hideLevel ? -hh + 10 : -hh + 38;
-        const screenH = hideLevel ? this.boxH - 55 : 62;
+        const valueKey = `${this.level}|${maxed}|${singleValue}|${hideLevel}|${currentLabel}|${nextLabel}|${this.textResolution}`;
+        if (valueKey !== this._lastValueKey) {
+            this._lastValueKey = valueKey;
+            const screenTop = hideLevel ? -hh + 10 : -hh + 40;
+            const screenH = hideLevel ? this.boxH - 55 : 60;
 
-        if (maxed || singleValue) {
-            const screenCenterY = screenTop + screenH * 0.5;
-            this.currentValueText.setPosition(0, screenCenterY);
-            this.currentValueText.setFontSize(hideLevel ? '28px' : '22px');
-            this.currentValueText.setText(currentLabel);
-            this.currentValueText.setColor(maxed ? BLOCK_THEME.maxedHex : BLOCK_THEME.currentValueHex);
-            this.currentValueText.setScale(1);
-            if (this.currentValueText.width > maxInnerW) {
-                this.currentValueText.setScale(maxInnerW / this.currentValueText.width);
-            }
+            if (maxed || singleValue) {
+                const screenCenterY = Math.round(screenTop + screenH * 0.5);
+                this.currentValueText.setPosition(0, screenCenterY);
+                this.currentValueText.setText(currentLabel);
+                this.currentValueText.setColor(maxed ? BLOCK_THEME.maxedHex : BLOCK_THEME.currentValueHex);
+                fitTextToWidth(this.currentValueText, maxInnerW, hideLevel ? 28 : 22, 13);
 
-            this.nextValueText.setVisible(false);
-            this.nextValueText.setText('');
-        } else {
-            this.currentValueText.setPosition(0, -16);
-            this.currentValueText.setFontSize('20px');
-            this.currentValueText.setText(currentLabel);
-            this.currentValueText.setColor(BLOCK_THEME.currentValueHex);
-            this.currentValueText.setScale(1);
-            if (this.currentValueText.width > maxInnerW) {
-                this.currentValueText.setScale(maxInnerW / this.currentValueText.width);
-            }
+                this.nextValueText.setVisible(false);
+                this.nextValueText.setText('');
+            } else {
+                this.currentValueText.setPosition(0, -15);
+                this.currentValueText.setText(currentLabel);
+                this.currentValueText.setColor(BLOCK_THEME.currentValueHex);
+                fitTextToWidth(this.currentValueText, maxInnerW, 21, 13);
 
-            const nextLabel = typeof this.def.formatNext === 'function'
-                ? this.def.formatNext(this.level, this.levelId)
-                : '';
-            this.nextValueText.setVisible(Boolean(nextLabel));
-            this.nextValueText.setPosition(0, 14);
-            this.nextValueText.setText(nextLabel);
-            this.nextValueText.setColor(BLOCK_THEME.nextValueHex);
-            this.nextValueText.setScale(1);
-            if (this.nextValueText.width > maxInnerW) {
-                this.nextValueText.setScale(maxInnerW / this.nextValueText.width);
+                this.nextValueText.setVisible(Boolean(nextLabel));
+                this.nextValueText.setPosition(0, 15);
+                this.nextValueText.setText(nextLabel);
+                this.nextValueText.setColor(BLOCK_THEME.nextValueHex);
+                fitTextToWidth(this.nextValueText, maxInnerW, 14, 11);
             }
         }
 
-        const coinG = this.priceCoinGraphics;
-        coinG.clear();
-        this.priceGroup.setScale(1);
+        const priceKey = `${maxed}|${cost}|${affordable}|${this.textResolution}`;
+        if (priceKey !== this._lastPriceKey) {
+            this._lastPriceKey = priceKey;
+            const coinG = this.priceCoinGraphics;
+            coinG.clear();
+            this.priceGroup.setScale(1);
 
-        if (maxed || cost === null) {
-            this.priceText.setText(this.def.purchasedLabel || 'MAXED');
-            this.priceText.setColor(BLOCK_THEME.maxedHex);
-            this.priceText.setX(0);
-        } else {
-            const costLabel = formatGold(cost);
-            this.priceText.setText(costLabel);
-            this.priceText.setColor(affordable ? BLOCK_THEME.affordableHex : BLOCK_THEME.lockedHex);
+            if (maxed || cost === null) {
+                this.priceText.setText(this.def.purchasedLabel || 'MAXED');
+                this.priceText.setColor(BLOCK_THEME.maxedHex);
+                fitTextToWidth(this.priceText, this.boxW - 22, 14, 10);
+                this.priceText.setX(0);
+            } else {
+                const costLabel = formatGold(cost);
+                const coinR = 6;
+                const gap = 5;
+                const maxPriceW = this.boxW - 22;
+                const maxTextW = maxPriceW - coinR * 2 - gap;
 
-            const coinR = 6;
-            const gap = 6;
-            const totalW = coinR * 2 + gap + this.priceText.width;
-            const coinX = -totalW * 0.5 + coinR;
+                this.priceText.setText(costLabel);
+                this.priceText.setColor(affordable ? BLOCK_THEME.affordableHex : BLOCK_THEME.lockedHex);
+                fitTextToWidth(this.priceText, maxTextW, 14, 10);
 
-            coinG.fillStyle(0xb45309, 1).fillCircle(coinX + 0.8, 0.8, coinR);
-            coinG.fillStyle(0xfbbf24, 1).fillCircle(coinX, 0, coinR);
-            coinG.lineStyle(1.1, 0xfef08a, 0.95).strokeCircle(coinX, 0, coinR - 1.6);
+                const totalW = coinR * 2 + gap + this.priceText.width;
+                const coinX = Math.round(-totalW * 0.5 + coinR);
 
-            this.priceText.setX(coinX + coinR + gap + this.priceText.width * 0.5);
+                coinG.fillStyle(0xb45309, 1).fillCircle(coinX + 1, 1, coinR);
+                coinG.fillStyle(0xfbbf24, 1).fillCircle(coinX, 0, coinR);
+                coinG.lineStyle(1.1, 0xfef08a, 0.95).strokeCircle(coinX, 0, coinR - 1.6);
 
-            const maxPriceW = this.boxW - 24;
-            if (totalW > maxPriceW) {
-                this.priceGroup.setScale(maxPriceW / totalW);
+                this.priceText.setX(Math.round(coinX + coinR + gap + this.priceText.width * 0.5));
+
+                if (totalW > maxPriceW) {
+                    this.priceGroup.setScale(maxPriceW / totalW);
+                }
             }
         }
 
-        this.drawPod(currentGold);
-        this.drawLevelProgressBar(maxLv, maxed);
+        const visualKey = `${this.level}|${maxLv}|${maxed}|${affordable}|${Math.ceil(this.titleText.width)}|${this.textResolution}`;
+        if (visualKey !== this._lastVisualKey) {
+            this._lastVisualKey = visualKey;
+            this.drawPod(currentGold);
+            this.drawLevelProgressBar(maxLv, maxed);
+        }
     }
 
     playBumpAnimation(purchased = false) {
@@ -933,6 +992,8 @@ export class UpgradeBlock {
     }
 
     destroy() {
+        if (this.glowRing) this.scene.tweens.killTweensOf(this.glowRing);
+        if (this.bumpContainer) this.scene.tweens.killTweensOf(this.bumpContainer);
         if (this.root) this.root.destroy();
     }
 }

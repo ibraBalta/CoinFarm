@@ -10,7 +10,8 @@ const config = {
     backgroundColor: '#2d070e',
     scale: {
         mode: Phaser.Scale.FIT,
-        autoCenter: Phaser.Scale.CENTER_BOTH
+        autoCenter: Phaser.Scale.CENTER_BOTH,
+        autoRound: true
     },
     physics: {
         default: 'arcade',
@@ -21,6 +22,9 @@ const config = {
     },
     render: {
         antialias: true,
+        antialiasGL: true,
+        mipmapFilter: 'LINEAR_MIPMAP_LINEAR',
+        pixelArt: false,
         roundPixels: false
     },
     scene: [LoadingScene, GameScene]

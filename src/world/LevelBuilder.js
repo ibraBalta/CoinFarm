@@ -6,7 +6,7 @@ import {
     formatFloorLabel
 } from '../managers/ProgressManager.js';
 
-const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 3));
+const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 2));
 
 export class LevelBuilder {
     constructor(scene) {
@@ -273,21 +273,27 @@ export class LevelBuilder {
 
     createCampaignDecor(progress, startDoorsClosed = false) {
         const s = this.scene;
+        s.tweens.killTweensOf(s.campaignForegroundContainer.list);
         s.campaignDecorContainer.removeAll(true);
         s.campaignForegroundContainer.removeAll(true);
+        s.elevatorShaft = null;
+
         if (s.recordScreen) {
             s.recordScreen.destroy();
             s.recordScreen = null;
         }
         if (s.elevatorCabin) {
+            s.tweens.killTweensOf(s.elevatorCabin);
             s.elevatorCabin.destroy();
             s.elevatorCabin = null;
         }
         if (s.elevatorDoorContainer) {
+            s.tweens.killTweensOf(s.elevatorDoorContainer);
             s.elevatorDoorContainer.destroy();
             s.elevatorDoorContainer = null;
         }
         if (s.elevatorShaftMask) {
+            s.tweens.killTweensOf(s.elevatorShaftMask);
             s.elevatorShaftMask.destroy();
             s.elevatorShaftMask = null;
         }
@@ -302,40 +308,176 @@ export class LevelBuilder {
         const elev = hub.elevatorZone;
         const elevW = elev.width;
         const elevH = elev.height;
-        const elevLeft = elev.x - elevW * 0.5;
+        const halfW = elevW * 0.5;
+        const elevLeft = elev.x - halfW;
+        const elevRight = elev.x + halfW;
         const elevTopY = elev.y - elevH;
 
+        // --- CAGE D'ASCENSEUR (Art Déco Casino) ---
         const shaftG = s.add.graphics();
-        const shaftTop = floorOrder < getMaxFloorOrder() ? -40 : elevTopY - 24;
+        const shaftTop = floorOrder < getMaxFloorOrder() ? -40 : elevTopY - 28;
         const shaftBottom = floorOrder > 1 ? hubHeight + 40 : elev.y;
+        const shaftH = shaftBottom - shaftTop;
 
-        shaftG.fillStyle(0x020617, 0.55).fillRect(elevLeft + 6, shaftTop, elevW - 12, shaftBottom - shaftTop);
-        shaftG.lineStyle(2, 0x334155, 0.85)
+        // Fond profond + ombres latérales de la gaine
+        shaftG.fillStyle(0x070309, 0.82).fillRect(elevLeft + 4, shaftTop, elevW - 8, shaftH);
+        shaftG.fillStyle(0x020104, 0.55)
+            .fillRect(elevLeft + 4, shaftTop, 8, shaftH)
+            .fillRect(elevRight - 12, shaftTop, 8, shaftH);
+
+        // Traverses structurelles horizontales
+        for (let by = shaftTop + 28; by < shaftBottom - 16; by += 64) {
+            shaftG.fillStyle(0x1f1422, 0.72).fillRect(elevLeft + 8, by, elevW - 16, 4);
+            shaftG.fillStyle(0x92622a, 0.28).fillRect(elevLeft + 8, by, elevW - 16, 1);
+        }
+
+        // Rails de guidage en acier sombre avec liseré laiton
+        shaftG.fillStyle(0x271e2b, 0.95)
+            .fillRect(elevLeft + 6, shaftTop, 4, shaftH)
+            .fillRect(elevRight - 10, shaftTop, 4, shaftH);
+        shaftG.lineStyle(1, 0xfbbf24, 0.35)
             .beginPath()
-            .moveTo(elevLeft + 8, shaftTop).lineTo(elevLeft + 8, shaftBottom)
-            .moveTo(elevLeft + elevW - 8, shaftTop).lineTo(elevLeft + elevW - 8, shaftBottom)
+            .moveTo(elevLeft + 10, shaftTop).lineTo(elevLeft + 10, shaftBottom)
+            .moveTo(elevRight - 10, shaftTop).lineTo(elevRight - 10, shaftBottom)
             .strokePath();
 
-        shaftG.lineStyle(1.5, 0x94a3b8, 0.45)
-            .beginPath()
-            .moveTo(elev.x - 10, shaftTop).lineTo(elev.x - 10, elevTopY)
-            .moveTo(elev.x + 10, shaftTop).lineTo(elev.x + 10, elevTopY)
-            .strokePath();
+        // Double câble de traction avec reflet métallique
+        const cableOffsets = [-11, 11];
+        cableOffsets.forEach((cx) => {
+            shaftG.lineStyle(3, 0x334155, 0.72)
+                .beginPath().moveTo(elev.x + cx, shaftTop).lineTo(elev.x + cx, elevTopY - 4).strokePath();
+            shaftG.lineStyle(1, 0xe2e8f0, 0.58)
+                .beginPath().moveTo(elev.x + cx - 0.5, shaftTop).lineTo(elev.x + cx - 0.5, elevTopY - 4).strokePath();
+        });
+
+        // Tambour de poulie en haut du dernier étage
+        if (floorOrder >= getMaxFloorOrder()) {
+            shaftG.fillStyle(0x1e293b, 1).fillRoundedRect(elev.x - 24, shaftTop, 48, 9, 3);
+            shaftG.lineStyle(1.5, 0xfbbf24, 0.7).strokeRoundedRect(elev.x - 24, shaftTop, 48, 9, 3);
+        }
+
+        // Piliers extérieurs Art Déco + corniche supérieure + seuil doré
+        shaftG.fillStyle(0x1b0b12, 1)
+            .fillRect(elevLeft - 10, elevTopY, 10, elevH + 4)
+            .fillRect(elevRight, elevTopY, 10, elevH + 4);
+        shaftG.lineStyle(1.5, 0xd97706, 0.85)
+            .strokeRect(elevLeft - 10, elevTopY, 10, elevH + 4)
+            .strokeRect(elevRight, elevTopY, 10, elevH + 4);
+
+        // Rivets en laiton sur les piliers
+        const rivetRows = [elevTopY + 18, elevTopY + elevH * 0.5, elev.y - 16];
+        rivetRows.forEach((ry) => {
+            [elevLeft - 5, elevRight + 5].forEach((rx) => {
+                shaftG.fillStyle(0xfbbf24, 0.9).fillCircle(rx, ry, 1.8);
+                shaftG.fillStyle(0xfef3c7, 0.9).fillCircle(rx - 0.4, ry - 0.4, 0.7);
+            });
+        });
+
+        // Corniche supérieure + petit losange Art Déco
+        shaftG.fillStyle(0x210d17, 1).fillRoundedRect(elevLeft - 14, elevTopY - 11, elevW + 28, 12, 3);
+        shaftG.lineStyle(1.8, 0xfbbf24, 0.92).strokeRoundedRect(elevLeft - 14, elevTopY - 11, elevW + 28, 12, 3);
+        shaftG.fillStyle(0xfef08a, 0.95);
+        shaftG.beginPath()
+            .moveTo(elev.x, elevTopY - 9)
+            .lineTo(elev.x + 6, elevTopY - 5)
+            .lineTo(elev.x, elevTopY - 1)
+            .lineTo(elev.x - 6, elevTopY - 5)
+            .closePath().fillPath();
+
+        // Reflet lumineux au sol + plaque de seuil biseautée
+        shaftG.fillStyle(0xfbbf24, 0.14).fillRoundedRect(elevLeft - 12, elev.y - 1, elevW + 24, 10, 4);
+        shaftG.fillStyle(0xd97706, 1).fillRoundedRect(elevLeft - 10, elev.y - 3, elevW + 20, 7, 2);
+        shaftG.fillStyle(0xfef3c7, 0.68).fillRect(elevLeft - 8, elev.y - 2, elevW + 16, 1.6);
+        shaftG.lineStyle(1.6, 0x16050a, 1).strokeRoundedRect(elevLeft - 10, elev.y - 3, elevW + 20, 7, 2);
 
         s.campaignDecorContainer.add(shaftG);
+        s.elevatorShaft = shaftG;
 
+        // --- CABINE D'ASCENSEUR ---
         const cabin = s.add.container(elev.x, elev.y).setDepth(6);
         const cabinBg = s.add.graphics();
-        cabinBg.fillStyle(0x0f172a, 0.92).fillRoundedRect(-elevW * 0.5, -elevH, elevW, elevH, 10);
-        cabinBg.fillStyle(0xfef08a, 0.08).fillRoundedRect(-elevW * 0.5 + 6, -elevH + 22, elevW - 12, elevH - 28, 6);
-        cabinBg.lineStyle(2.4, 0xfbbf24, 0.95).strokeRoundedRect(-elevW * 0.5, -elevH, elevW, elevH, 10);
+        const innerX = -halfW + 6;
+        const innerW = elevW - 12;
+        const doorTop = -elevH + 24;
+        const doorH = elevH - 30;
+        const interiorBottom = -6;
 
-        cabinBg.fillStyle(0x1e293b, 1).fillRoundedRect(-36, -elevH + 5, 72, 16, 4);
-        const floorDisplay = s.add.text(0, -elevH + 13, formatFloorLabel(floorId), {
-            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-            fontSize: '10px',
-            fontWeight: '900',
+        // Étrier de fixation des câbles sur le toit
+        cabinBg.fillStyle(0x1f1422, 1).fillRoundedRect(-17, -elevH - 6, 34, 7, 2);
+        cabinBg.lineStyle(1.5, 0xfbbf24, 0.85).strokeRoundedRect(-17, -elevH - 6, 34, 7, 2);
+        cableOffsets.forEach((cx) => {
+            cabinBg.fillStyle(0xd97706, 1).fillCircle(cx, -elevH - 5, 2.2);
+        });
+
+        // Coque principale en acajou-obsidienne + ombre
+        cabinBg.fillStyle(0x050208, 0.45).fillRoundedRect(-halfW + 2, -elevH + 2, elevW, elevH, 8);
+        cabinBg.fillStyle(0x1b0b12, 0.98).fillRoundedRect(-halfW, -elevH, elevW, elevH, 8);
+
+        // Paroi intérieure bordeaux velours + boiserie basse
+        cabinBg.fillStyle(0x2b1019, 1).fillRect(innerX, doorTop, innerW, doorH);
+        const wainscotH = Math.round(doorH * 0.36);
+        const wainscotY = interiorBottom - wainscotH;
+        cabinBg.fillStyle(0x451a14, 1).fillRect(innerX, wainscotY, innerW, wainscotH);
+        cabinBg.fillStyle(0xfbbf24, 0.55).fillRect(innerX, wainscotY, innerW, 1.8);
+
+        // Cannelures verticales discrètes sur la paroi du fond
+        const panelStep = Math.max(14, innerW / 4);
+        cabinBg.lineStyle(1, 0xfde68a, 0.08);
+        for (let px = innerX + panelStep; px < innerX + innerW - 4; px += panelStep) {
+            cabinBg.beginPath().moveTo(px, doorTop + 4).lineTo(px, interiorBottom - 2).strokePath();
+        }
+
+        // Halo de plafonnier chaud pour détacher la silhouette du joueur
+        cabinBg.fillStyle(0xfbbf24, 0.05).fillRect(innerX + 2, doorTop + 2, innerW - 4, doorH - 4);
+        cabinBg.fillStyle(0xfef08a, 0.09);
+        cabinBg.beginPath()
+            .moveTo(-innerW * 0.28, doorTop + 2)
+            .lineTo(innerW * 0.28, doorTop + 2)
+            .lineTo(innerW * 0.46, interiorBottom)
+            .lineTo(-innerW * 0.46, interiorBottom)
+            .closePath().fillPath();
+        cabinBg.fillStyle(0xfef08a, 0.92).fillRoundedRect(-halfW + 14, doorTop + 1, elevW - 28, 3.5, 1.5);
+
+        // Main courante intérieure en laiton
+        const railY = wainscotY + 6;
+        cabinBg.fillStyle(0x1e0805, 0.65).fillRect(innerX + 6, railY + 1.5, innerW - 12, 2.5);
+        cabinBg.fillStyle(0xd97706, 0.9).fillRect(innerX + 6, railY, innerW - 12, 2.4);
+        cabinBg.fillStyle(0xfef3c7, 0.7).fillRect(innerX + 8, railY, innerW - 16, 1);
+
+        // Plancher biseauté en laiton
+        cabinBg.fillStyle(0x4d2812, 1).fillRect(innerX, interiorBottom, innerW, 6);
+        cabinBg.fillStyle(0xfbbf24, 0.8).fillRect(innerX, interiorBottom, innerW, 2);
+        cabinBg.fillStyle(0xfef3c7, 0.55).fillRect(innerX + 2, interiorBottom, innerW - 4, 1);
+
+        // Encadrement extérieur double laiton / encre
+        cabinBg.lineStyle(3, 0x16050a, 1).strokeRoundedRect(-halfW, -elevH, elevW, elevH, 8);
+        cabinBg.lineStyle(2.2, 0xfbbf24, 0.96).strokeRoundedRect(-halfW, -elevH, elevW, elevH, 8);
+        cabinBg.lineStyle(1, 0xfef3c7, 0.35).strokeRoundedRect(-halfW + 2, -elevH + 2, elevW - 4, elevH - 4, 6);
+
+        // Plaque lumineuse d'affichage d'étage
+        const plaqueW = Math.min(elevW - 10, 88);
+        const plaqueH = 20;
+        const plaqueTop = -elevH + 3;
+        cabinBg.fillStyle(0xfbbf24, 0.16).fillRoundedRect(-plaqueW * 0.5 - 2, plaqueTop - 1, plaqueW + 4, plaqueH + 2, 5);
+        cabinBg.fillStyle(0x0c050a, 1).fillRoundedRect(-plaqueW * 0.5, plaqueTop, plaqueW, plaqueH, 4);
+        cabinBg.lineStyle(1.6, 0xfbbf24, 0.95).strokeRoundedRect(-plaqueW * 0.5, plaqueTop, plaqueW, plaqueH, 4);
+        cabinBg.fillStyle(0xfef3c7, 0.25).fillRect(-plaqueW * 0.5 + 4, plaqueTop + 1.5, plaqueW - 8, 1);
+
+        if (plaqueW >= 78) {
+            const dotX = plaqueW * 0.5 - 6;
+            const dotY = plaqueTop + plaqueH * 0.5;
+            cabinBg.fillStyle(0x34d399, 0.92).fillCircle(-dotX, dotY, 1.8).fillCircle(dotX, dotY, 1.8);
+            cabinBg.fillStyle(0xffffff, 0.8).fillCircle(-dotX - 0.5, dotY - 0.5, 0.7).fillCircle(dotX - 0.5, dotY - 0.5, 0.7);
+        }
+
+        const floorDisplay = s.add.text(0, Math.round(plaqueTop + plaqueH * 0.5), formatFloorLabel(floorId), {
+            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+            fontSize: '11px',
+            fontStyle: 'bold',
             color: '#fef08a',
+            stroke: '#1e0b05',
+            strokeThickness: 2,
+            padding: { x: 4, y: 2 },
             resolution: TEXT_RESOLUTION
         }).setOrigin(0.5);
 
@@ -343,39 +485,85 @@ export class LevelBuilder {
         s.elevatorCabin = cabin;
         s.elevatorCabinDisplay = floorDisplay;
 
+        // --- MASQUE DE TRANSITION (Palette bordeaux-obsidienne assortie) ---
         const shaftMask = s.add.graphics().setPosition(elev.x, elev.y).setDepth(11.5);
         const span = 4000;
-        const halfW = elevW * 0.5;
-        shaftMask.fillStyle(0x1e293b, 1);
+        shaftMask.fillStyle(0x0e0610, 1);
         shaftMask.fillRect(-span, -span, span * 2, span - elevH);
         shaftMask.fillRect(-span, 0, span * 2, span);
         shaftMask.fillRect(-span, -elevH, span - halfW, elevH);
         shaftMask.fillRect(halfW, -elevH, span, elevH);
-        shaftMask.lineStyle(4, 0x0f172a, 1).strokeRoundedRect(-halfW - 2, -elevH - 2, elevW + 4, elevH + 4, 12);
+
+        // Colonnes latérales dorées autour de la cabine pendant le trajet
+        shaftMask.fillStyle(0x1b0b12, 1)
+            .fillRect(-halfW - 22, -span, 16, span * 2)
+            .fillRect(halfW + 6, -span, 16, span * 2);
+        shaftMask.lineStyle(1.5, 0xd97706, 0.4)
+            .strokeRoundedRect(-halfW - 8, -elevH - 8, elevW + 16, elevH + 16, 12);
+        shaftMask.lineStyle(3.5, 0x050208, 1).strokeRoundedRect(-halfW - 2, -elevH - 2, elevW + 4, elevH + 4, 10);
+        shaftMask.lineStyle(2, 0xfbbf24, 0.9).strokeRoundedRect(-halfW - 2, -elevH - 2, elevW + 4, elevH + 4, 10);
+
         shaftMask.setAlpha(startDoorsClosed ? 1 : 0);
         shaftMask.setVisible(startDoorsClosed);
         s.elevatorShaftMask = shaftMask;
 
+        // --- PORTES COULISSANTES ART DÉCO ---
         const doorContainer = s.add.container(elev.x, elev.y).setDepth(12);
-        const doorW = (elevW - 12) * 0.5;
-        const doorH = elevH - 26;
-        const doorTop = -elevH + 22;
+        const doorW = innerW * 0.5;
+        const openScale = 0.2;
 
-        const leftDoor = s.add.graphics();
-        leftDoor.fillStyle(0x1e293b, 0.94).fillRoundedRect(0, doorTop, doorW, doorH, { tl: 4, tr: 0, bl: 4, br: 0 });
-        leftDoor.lineStyle(1.5, 0xfbbf24, 0.7).strokeRoundedRect(0, doorTop, doorW, doorH, { tl: 4, tr: 0, bl: 4, br: 0 });
+        const buildDoor = (isLeft) => {
+            const d = s.add.graphics();
+            const radii = isLeft
+                ? { tl: 3, tr: 0, bl: 2, br: 0 }
+                : { tl: 0, tr: 3, bl: 0, br: 2 };
 
-        const rightDoor = s.add.graphics();
-        rightDoor.fillStyle(0x1e293b, 0.94).fillRoundedRect(0, doorTop, doorW, doorH, { tl: 0, tr: 4, bl: 0, br: 4 });
-        rightDoor.lineStyle(1.5, 0xfbbf24, 0.7).strokeRoundedRect(0, doorTop, doorW, doorH, { tl: 0, tr: 4, bl: 0, br: 4 });
+            // Base métal bronze-noir brossé
+            d.fillStyle(0x1c1218, 0.97).fillRoundedRect(0, doorTop, doorW, doorH, radii);
+            d.fillStyle(0x2e1d27, 0.65).fillRect(doorW * 0.16, doorTop + 2, doorW * 0.34, doorH - 4);
+
+            if (doorW >= 24) {
+                // Panneau encastré + chevron Art Déco doré
+                const padX = 5;
+                const padY = 6;
+                d.fillStyle(0x120a10, 0.85).fillRect(padX, doorTop + padY, doorW - padX * 2, doorH - padY * 2);
+                d.lineStyle(1, 0xfbbf24, 0.55).strokeRect(padX, doorTop + padY, doorW - padX * 2, doorH - padY * 2);
+
+                const seamX = isLeft ? doorW - padX : padX;
+                const outerX = isLeft ? padX : doorW - padX;
+                const midY = doorTop + doorH * 0.5;
+                d.lineStyle(1.3, 0xd97706, 0.62)
+                    .beginPath()
+                    .moveTo(outerX, doorTop + 14).lineTo(seamX, midY - 10)
+                    .moveTo(outerX, doorTop + doorH - 14).lineTo(seamX, midY + 10)
+                    .strokePath();
+
+                // Fine fente vitrée chaude près de la jointure centrale
+                const slitX = isLeft ? doorW - 9 : 5;
+                d.fillStyle(0xfef08a, 0.16).fillRect(slitX, doorTop + 12, 4, doorH - 24);
+                d.lineStyle(1, 0xfbbf24, 0.62).strokeRect(slitX, doorTop + 12, 4, doorH - 24);
+            }
+
+            // Baguette laiton sur le bord central de fermeture
+            const lipX = isLeft ? doorW - 2.5 : 0;
+            d.fillStyle(0xd97706, 0.95).fillRect(lipX, doorTop + 1, 2.5, doorH - 2);
+            d.fillStyle(0xfef08a, 0.6).fillRect(isLeft ? doorW - 1.5 : 0.8, doorTop + 2, 0.8, doorH - 4);
+
+            // Bordure dorée de la porte
+            d.lineStyle(1.5, 0xfbbf24, 0.82).strokeRoundedRect(0, doorTop, doorW, doorH, radii);
+            return d;
+        };
+
+        const leftDoor = buildDoor(true);
+        const rightDoor = buildDoor(false);
 
         const closedLeftX = -doorW;
         const closedRightX = 0;
-        const openLeftX = -elevW * 0.5 + 3;
-        const openRightX = elevW * 0.5 - 3 - doorW * 0.25;
+        const openLeftX = -doorW;
+        const openRightX = doorW * (1 - openScale);
 
-        leftDoor.scaleX = startDoorsClosed ? 1 : 0.22;
-        rightDoor.scaleX = startDoorsClosed ? 1 : 0.22;
+        leftDoor.scaleX = startDoorsClosed ? 1 : openScale;
+        rightDoor.scaleX = startDoorsClosed ? 1 : openScale;
         leftDoor.x = startDoorsClosed ? closedLeftX : openLeftX;
         rightDoor.x = startDoorsClosed ? closedRightX : openRightX;
 
@@ -388,6 +576,7 @@ export class LevelBuilder {
             closedRightX,
             openLeftX,
             openRightX,
+            openScale,
             isClosed: startDoorsClosed
         };
 
@@ -434,6 +623,7 @@ export class LevelBuilder {
         }
         doors.isClosed = closed;
 
+        const openScale = doors.openScale ?? 0.2;
         s.tweens.killTweensOf([doors.leftDoor, doors.rightDoor]);
         if (s.elevatorShaftMask) {
             s.tweens.killTweensOf(s.elevatorShaftMask);
@@ -454,14 +644,14 @@ export class LevelBuilder {
         s.tweens.add({
             targets: doors.leftDoor,
             x: closed ? doors.closedLeftX : doors.openLeftX,
-            scaleX: closed ? 1 : 0.22,
+            scaleX: closed ? 1 : openScale,
             duration: durationMs,
             ease: 'Cubic.easeOut'
         });
         s.tweens.add({
             targets: doors.rightDoor,
             x: closed ? doors.closedRightX : doors.openRightX,
-            scaleX: closed ? 1 : 0.22,
+            scaleX: closed ? 1 : openScale,
             duration: durationMs,
             ease: 'Cubic.easeOut',
             onComplete: () => {
@@ -755,6 +945,7 @@ export class LevelBuilder {
 
         return slimeVis;
     }
+
     createRotatedIce(p) {
         const { container, g, hw, hh } = this._createPlatformGraphics(p);
         const r = Math.min(8, hw * 0.5, hh * 0.5);

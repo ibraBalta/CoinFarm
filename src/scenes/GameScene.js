@@ -33,11 +33,10 @@ import {
 } from '../managers/ProgressManager.js';
 import { LevelBuilder } from '../world/LevelBuilder.js';
 import { GameHUD } from '../ui/GameHUD.js';
-import { formatGold } from '../ui/RecordScreen.js';
+import { formatGold, UI_FONT, getTextResolution } from '../ui/RecordScreen.js';
 import { LevelEditor } from '../devtools/LevelEditor.js'; // DEVTOOL
 import { DevToolsPanel } from '../devtools/DevToolsPanel.js'; // DEVTOOL
 
-const TEXT_RESOLUTION = Math.max(1, Math.min(window.devicePixelRatio || 1, 3));
 const REPLAY_SAMPLE_INTERVAL_MS = 40;
 
 const CAMERA_FOLLOW_OFFSET_X = -50;
@@ -613,7 +612,10 @@ export class GameScene extends Phaser.Scene {
     }
 
     refreshAllUI() {
-        this.hud?.refreshAll();
+        if (this.hud) {
+            this.hud.refreshAll();
+            return;
+        }
         this.upgradeBlocks?.forEach((ub) => {
             const lvl = this.progress.getUpgradeLevel(ub.upgradeId, ub.levelId);
             ub.refreshInfo(lvl, this.progress.gold);
@@ -630,8 +632,10 @@ export class GameScene extends Phaser.Scene {
 
     addGold(amount, popHud = true, immediateSave = false) {
         if (!this.progress.addGold(amount, immediateSave)) return;
+        if (!popHud && this.hud) {
+            this.hud._lastObservedGold = this.progress.gold;
+        }
         this.refreshAllUI();
-        if (popHud) this.hud?.popGoldHud();
     }
 
     resetGameProgress() {
@@ -880,26 +884,27 @@ export class GameScene extends Phaser.Scene {
             clampToCamera = false
         } = options;
 
-        let targetX = x;
-        let targetY = y;
+        let targetX = Math.round(x);
+        let targetY = Math.round(y);
         if (clampToCamera) {
             const view = this.cameras.main.worldView;
             if (view.width > 240) {
-                targetX = Phaser.Math.Clamp(x, view.x + 120, view.right - 120);
+                targetX = Math.round(Phaser.Math.Clamp(x, view.x + 120, view.right - 120));
             }
             if (view.height > 160) {
-                targetY = Phaser.Math.Clamp(y, view.y + 84, view.bottom - 60);
+                targetY = Math.round(Phaser.Math.Clamp(y, view.y + 84, view.bottom - 60));
             }
         }
 
         const label = this.add.text(targetX, targetY, text, {
-            fontFamily: 'system-ui, -apple-system, sans-serif',
+            fontFamily: UI_FONT,
             fontSize,
-            fontWeight: '900',
+            fontStyle: 'bold',
             color,
             stroke: '#0f172a',
             strokeThickness,
-            resolution: TEXT_RESOLUTION
+            padding: { x: 4, y: 2 },
+            resolution: getTextResolution(this)
         }).setOrigin(0.5).setDepth(35);
 
         if (pop) {

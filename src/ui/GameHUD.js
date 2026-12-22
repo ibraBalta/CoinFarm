@@ -1,6 +1,13 @@
 import Phaser from 'phaser';
 import { cgSDK } from '../sdk/crazygames.js';
-import { formatRunTime, formatGold } from './RecordScreen.js';
+import {
+    formatRunTime,
+    formatGold,
+    UI_FONT,
+    MONO_FONT,
+    getTextResolution,
+    applyTextResolution
+} from './RecordScreen.js';
 import {
     MAX_AVAILABLE_LEVEL,
     LEVELS_PER_PAGE,
@@ -11,8 +18,9 @@ import {
     formatFloorLabel
 } from '../managers/ProgressManager.js';
 
-const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 3));
 const SLOTS_PER_PAGE = LEVELS_PER_PAGE + 1;
+const TEXT_PAD = { x: 3, y: 2 };
+const CRISP_SHADOW = { offsetX: 0, offsetY: 1, color: '#000000', blur: 0, fill: true };
 
 const TIMER_Y = 16;
 const TIMER_HALF_W = 100;
@@ -23,6 +31,8 @@ export class GameHUD {
     constructor(scene, progress) {
         this.scene = scene;
         this.progress = progress;
+        this._textResolution = getTextResolution(scene);
+
         this.touchInput = {
             left: false,
             right: false,
@@ -40,6 +50,7 @@ export class GameHUD {
         this._elevatorArrowBtns = [];
         this._onPointerMove = null;
         this._onGameOut = null;
+        this._onWindowResize = null;
         this._timerHiddenByPlayer = false;
 
         this._goldTooltipVisible = false;
@@ -53,6 +64,12 @@ export class GameHUD {
         this._lastHudPulseAt = 0;
         this._hudSparkEmitter = null;
 
+        this._lastObservedGold = progress.gold;
+        this._pendingMiniGain = 0;
+        this._lastMiniFxAt = 0;
+        this._miniFxTimer = null;
+        this._activeMiniGainTexts = new Set();
+
         this._ensureFxTextures();
         this.createGoldHUD();
         this.createTimerHUD();
@@ -61,6 +78,10 @@ export class GameHUD {
         this.createElevatorSelector();
 
         this.scene.scale.on('resize', this.onResize, this);
+        if (typeof window !== 'undefined') {
+            this._onWindowResize = () => this.refreshTextResolution();
+            window.addEventListener('resize', this._onWindowResize);
+        }
     }
 
     _ensureFxTextures() {
@@ -104,19 +125,25 @@ export class GameHUD {
         const s = this.scene;
         this.goldHudContainer = s.add.container(18, 16).setScrollFactor(0).setDepth(50);
         this.goldBg = s.add.graphics();
+        this.goldBorderFlash = s.add.graphics().setAlpha(0);
 
+        this.goldCoinContainer = s.add.container(23, 22);
         const coinIcon = s.add.graphics();
-        coinIcon.fillStyle(0xb45309, 1).fillCircle(25, 24, 12);
-        coinIcon.fillStyle(0xfbbf24, 1).fillCircle(23, 22, 12);
-        coinIcon.lineStyle(2, 0xfef08a, 0.95).strokeCircle(23, 22, 9.5);
-        coinIcon.fillStyle(0xb45309, 0.9).fillRoundedRect(21.5, 16, 3, 12, 1.5);
+        coinIcon.fillStyle(0xb45309, 1).fillCircle(2, 2, 12);
+        coinIcon.fillStyle(0xfbbf24, 1).fillCircle(0, 0, 12);
+        coinIcon.lineStyle(2, 0xfef08a, 0.95).strokeCircle(0, 0, 9.5);
+        coinIcon.fillStyle(0xb45309, 0.9).fillRoundedRect(-1.5, -6, 3, 12, 1.5);
+        coinIcon.fillStyle(0xffffff, 0.45).fillCircle(-3.5, -4, 2);
+        this.goldCoinContainer.add(coinIcon);
 
         this.goldValueText = s.add.text(44, 22, '0', {
-            fontFamily: 'system-ui, -apple-system, sans-serif',
+            fontFamily: UI_FONT,
             fontSize: '20px',
-            fontWeight: '900',
+            fontStyle: 'bold',
             color: '#fef08a',
-            resolution: TEXT_RESOLUTION
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
+            resolution: this._textResolution
         }).setOrigin(0, 0.5);
 
         this.goldHitZone = s.add.zone(46, 22, 92, 44)
@@ -127,18 +154,21 @@ export class GameHUD {
         this.goldTooltipBg = s.add.graphics();
 
         const labelStyle = {
-            fontFamily: 'system-ui, -apple-system, sans-serif',
+            fontFamily: UI_FONT,
             fontSize: '12px',
-            fontWeight: '700',
+            fontStyle: 'bold',
             color: '#94a3b8',
-            resolution: TEXT_RESOLUTION
+            padding: TEXT_PAD,
+            resolution: this._textResolution
         };
         const valueStyle = {
-            fontFamily: 'system-ui, -apple-system, sans-serif',
+            fontFamily: UI_FONT,
             fontSize: '12px',
-            fontWeight: '900',
+            fontStyle: 'bold',
             color: '#fef08a',
-            resolution: TEXT_RESOLUTION
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
+            resolution: this._textResolution
         };
 
         this.goldRateLabels = [
@@ -180,7 +210,14 @@ export class GameHUD {
             this.setGoldTooltipVisible(!this._goldTooltipVisible);
         });
 
-        this.goldHudContainer.add([this.goldBg, coinIcon, this.goldValueText, this.goldHitZone, this.goldTooltipContainer]);
+        this.goldHudContainer.add([
+            this.goldBg,
+            this.goldBorderFlash,
+            this.goldCoinContainer,
+            this.goldValueText,
+            this.goldHitZone,
+            this.goldTooltipContainer
+        ]);
         this.refreshGoldRates();
     }
 
@@ -210,7 +247,7 @@ export class GameHUD {
             this.goldRateMinText.width,
             this.goldRateHourText.width
         );
-        const w = Math.max(152, Math.ceil(78 + maxValW));
+        const w = Math.max(156, Math.ceil(84 + maxValW));
         const h = this._goldTooltipH;
         this._goldTooltipW = w;
 
@@ -239,21 +276,148 @@ export class GameHUD {
 
     _updateGoldText(value) {
         if (!this.goldValueText?.active || !this.goldBg?.active) return;
-        this.goldValueText.setText(formatGold(value));
+        const formatted = formatGold(value);
+        if (this.goldValueText.text !== formatted) {
+            this.goldValueText.setText(formatted);
+        }
         const pillW = Math.max(92, Math.ceil(56 + this.goldValueText.width));
         if (pillW !== this._lastGoldPillW) {
             this._lastGoldPillW = pillW;
             this.goldBg.clear();
             this.goldBg.fillStyle(0x0f172a, 0.88).fillRoundedRect(0, 0, pillW, 44, 12);
             this.goldBg.lineStyle(2, 0xfbbf24, 0.9).strokeRoundedRect(0, 0, pillW, 44, 12);
+
+            if (this.goldBorderFlash?.active) {
+                this.goldBorderFlash.clear();
+                this.goldBorderFlash.lineStyle(2, 0xfef08a, 1).strokeRoundedRect(0, 0, pillW, 44, 12);
+            }
+
             if (this.goldHitZone?.active) {
-                this.goldHitZone.setPosition(pillW * 0.5, 22);
+                this.goldHitZone.setPosition(Math.round(pillW * 0.5), 22);
                 this.goldHitZone.setSize(pillW, 44);
                 if (this.goldHitZone.input?.hitArea) {
                     this.goldHitZone.input.hitArea.setSize(pillW, 44);
                 }
             }
         }
+    }
+
+    _playMiniPulse() {
+        const s = this.scene;
+
+        if (this.goldCoinContainer?.active) {
+            s.tweens.killTweensOf(this.goldCoinContainer);
+            this.goldCoinContainer.setScale(1);
+            s.tweens.add({
+                targets: this.goldCoinContainer,
+                scaleX: 1.09,
+                scaleY: 1.09,
+                duration: 70,
+                yoyo: true,
+                ease: 'Quad.easeOut',
+                onComplete: () => {
+                    if (this.goldCoinContainer?.active) this.goldCoinContainer.setScale(1);
+                }
+            });
+        }
+
+        if (this.goldValueText?.active) {
+            s.tweens.killTweensOf(this.goldValueText);
+            this.goldValueText.setScale(1);
+            this.goldValueText.setColor('#fffef0');
+            s.tweens.add({
+                targets: this.goldValueText,
+                scaleX: 1.035,
+                scaleY: 1.035,
+                duration: 65,
+                yoyo: true,
+                ease: 'Quad.easeOut',
+                onComplete: () => {
+                    if (this.goldValueText?.active) {
+                        this.goldValueText.setScale(1);
+                        this.goldValueText.setColor('#fef08a');
+                    }
+                }
+            });
+        }
+
+        if (this.goldBorderFlash?.active) {
+            s.tweens.killTweensOf(this.goldBorderFlash);
+            this.goldBorderFlash.setAlpha(0.55);
+            s.tweens.add({
+                targets: this.goldBorderFlash,
+                alpha: 0,
+                duration: 240,
+                ease: 'Cubic.easeOut'
+            });
+        }
+    }
+
+    _queueMiniGoldGain(delta) {
+        if (!Number.isFinite(delta) || delta <= 0) return;
+        if (!this.goldHudContainer?.active || !this.goldHudContainer.visible) return;
+
+        this._pendingMiniGain += delta;
+        const now = this.scene.time.now;
+        const cooldown = 220;
+        const elapsed = now - this._lastMiniFxAt;
+
+        if (elapsed >= cooldown) {
+            this._playMiniGoldGainFx();
+        } else if (!this._miniFxTimer) {
+            this._miniFxTimer = this.scene.time.delayedCall(cooldown - elapsed, () => {
+                this._miniFxTimer = null;
+                if (this._pendingMiniGain > 0) {
+                    this._playMiniGoldGainFx();
+                }
+            });
+        }
+    }
+
+    _playMiniGoldGainFx() {
+        const amount = this._pendingMiniGain;
+        this._pendingMiniGain = 0;
+        if (amount <= 0 || !this.goldHudContainer?.active || !this.goldHudContainer.visible) return;
+
+        this._lastMiniFxAt = this.scene.time.now;
+        this._playMiniPulse();
+
+        const s = this.scene;
+        if (this._activeMiniGainTexts.size >= 2) {
+            const oldest = this._activeMiniGainTexts.values().next().value;
+            if (oldest) {
+                s.tweens.killTweensOf(oldest);
+                this._activeMiniGainTexts.delete(oldest);
+                if (oldest.active) oldest.destroy();
+            }
+        }
+
+        const startX = Math.round((this._lastGoldPillW || 92) + 8);
+        const startY = 22;
+        const gainText = s.add.text(startX, startY, `+${formatGold(amount)}`, {
+            fontFamily: UI_FONT,
+            fontSize: '12px',
+            fontStyle: 'bold',
+            color: '#fde68a',
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
+            resolution: this._textResolution
+        }).setOrigin(0, 0.5).setAlpha(0.88);
+
+        this.goldHudContainer.add(gainText);
+        this._activeMiniGainTexts.add(gainText);
+
+        s.tweens.add({
+            targets: gainText,
+            y: startY - 12,
+            alpha: 0,
+            duration: 520,
+            ease: 'Cubic.easeOut',
+            onComplete: () => {
+                this._activeMiniGainTexts.delete(gainText);
+                if (gainText.active) gainText.destroy();
+            }
+        });
     }
 
     pulseGoldHud(intensity = 1, withRing = true) {
@@ -309,6 +473,13 @@ export class GameHUD {
         const cam = s.cameras.main;
         const w = s.scale.width;
         const h = s.scale.height;
+
+        this._lastObservedGold = this.progress.gold;
+        this._pendingMiniGain = 0;
+        if (this._miniFxTimer) {
+            this._miniFxTimer.remove(false);
+            this._miniFxTimer = null;
+        }
 
         this._ensureFxTextures();
         const sparkEmitter = this._ensureHudSparkEmitter();
@@ -407,8 +578,10 @@ export class GameHUD {
         if (this.progress.gold > startGold) {
             this._rollingGold = startGold;
             this._updateGoldText(startGold);
-            if (isFirstClear && this.goldValueText?.active) {
-                this.goldValueText.setColor('#ffffff');
+            if (this.goldValueText?.active) {
+                s.tweens.killTweensOf(this.goldValueText);
+                this.goldValueText.setScale(1);
+                if (isFirstClear) this.goldValueText.setColor('#ffffff');
             }
 
             this._rollTween = s.tweens.addCounter({
@@ -426,6 +599,7 @@ export class GameHUD {
                 onComplete: () => {
                     this._rollingGold = null;
                     this._rollTween = null;
+                    this._lastObservedGold = this.progress.gold;
                     if (this.goldValueText?.active) {
                         this.goldValueText.setColor('#fef08a');
                     }
@@ -444,17 +618,40 @@ export class GameHUD {
         });
         this._activeFxObjects.clear();
 
+        if (this._miniFxTimer) {
+            this._miniFxTimer.remove(false);
+            this._miniFxTimer = null;
+        }
+        this._pendingMiniGain = 0;
+
+        this._activeMiniGainTexts.forEach((txt) => {
+            this.scene.tweens.killTweensOf(txt);
+            if (txt && txt.active) txt.destroy();
+        });
+        this._activeMiniGainTexts.clear();
+
         if (this._rollTween) {
             this._rollTween.stop();
             this._rollTween = null;
         }
         this._rollingGold = null;
+        this._lastObservedGold = this.progress.gold;
 
         if (this.goldHudContainer?.active) {
             this.scene.tweens.killTweensOf(this.goldHudContainer);
             this.goldHudContainer.setScale(1);
         }
+        if (this.goldCoinContainer?.active) {
+            this.scene.tweens.killTweensOf(this.goldCoinContainer);
+            this.goldCoinContainer.setScale(1);
+        }
+        if (this.goldBorderFlash?.active) {
+            this.scene.tweens.killTweensOf(this.goldBorderFlash);
+            this.goldBorderFlash.setAlpha(0);
+        }
         if (this.goldValueText?.active) {
+            this.scene.tweens.killTweensOf(this.goldValueText);
+            this.goldValueText.setScale(1);
             this.goldValueText.setColor('#fef08a');
         }
         this._updateGoldText(this.progress.gold);
@@ -462,26 +659,30 @@ export class GameHUD {
 
     createTimerHUD() {
         const s = this.scene;
-        this.timerHudContainer = s.add.container(s.scale.width * 0.5, TIMER_Y).setScrollFactor(0).setDepth(50);
+        this.timerHudContainer = s.add.container(Math.round(s.scale.width * 0.5), TIMER_Y).setScrollFactor(0).setDepth(50);
 
         const timerBg = s.add.graphics();
         timerBg.fillStyle(0x0a101d, 0.9).fillRoundedRect(-TIMER_HALF_W, 0, TIMER_HALF_W * 2, TIMER_H, 12);
         timerBg.lineStyle(1.5, 0x38bdf8, 0.65).strokeRoundedRect(-TIMER_HALF_W, 0, TIMER_HALF_W * 2, TIMER_H, 12);
 
         this.timerValueText = s.add.text(0, 19, '0.00 s', {
-            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+            fontFamily: MONO_FONT,
             fontSize: '20px',
-            fontWeight: '900',
+            fontStyle: 'bold',
             color: '#f8fafc',
-            resolution: TEXT_RESOLUTION
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
+            resolution: this._textResolution
         }).setOrigin(0.5);
 
         this.timerRecordText = s.add.text(0, 39, 'BEST --.-- s', {
-            fontFamily: 'system-ui, -apple-system, sans-serif',
-            fontSize: '10.5px',
-            fontWeight: '800',
+            fontFamily: UI_FONT,
+            fontSize: '11px',
+            fontStyle: 'bold',
             color: '#fbbf24',
-            resolution: TEXT_RESOLUTION
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
+            resolution: this._textResolution
         }).setOrigin(0.5);
 
         this.timerHudContainer.add([timerBg, this.timerValueText, this.timerRecordText]);
@@ -538,7 +739,7 @@ export class GameHUD {
 
     createMuteButton() {
         const s = this.scene;
-        this.muteButtonContainer = s.add.container(s.scale.width - 62, 16).setScrollFactor(0).setDepth(50);
+        this.muteButtonContainer = s.add.container(Math.round(s.scale.width - 62), 16).setScrollFactor(0).setDepth(50);
         this.muteBtnBg = s.add.graphics();
         this.muteBtnIcon = s.add.graphics();
 
@@ -562,10 +763,10 @@ export class GameHUD {
         const maxAvailH = Math.max(180, h - topSafe - bottomSafe);
         const scale = Math.min(1, maxAvailH / this._elevatorPanelH);
         const scaledH = this._elevatorPanelH * scale;
-        const idealY = Math.max(topSafe, Math.min(190, Math.round((h - scaledH) * 0.52)));
+        const idealY = Math.round(Math.max(topSafe, Math.min(190, (h - scaledH) * 0.52)));
         const avoidsTouchPad = Boolean(this.touchControls) && idealY + scaledH > h - 130;
         const baseX = avoidsTouchPad ? 244 : 176;
-        const idealX = Math.min(baseX, Math.max(12, w - this._elevatorPanelW * scale - 12));
+        const idealX = Math.round(Math.min(baseX, Math.max(12, w - this._elevatorPanelW * scale - 12)));
 
         this._elevatorBaseY = idealY;
         this.scene.tweens.killTweensOf(this.elevatorContainer);
@@ -800,18 +1001,19 @@ export class GameHUD {
             .fillStyle(0xfbbf24, 0.85).fillRoundedRect(panelW * 0.5 - 14, 9, 28, 3, 1.5)
             .lineStyle(1, 0x334155, 0.65).lineBetween(16, 40, panelW - 16, 40);
 
-        const title = s.add.text(panelW * 0.5, 26, 'ELEVATOR', {
-            fontFamily: 'system-ui, -apple-system, sans-serif',
-            fontSize: '11px',
-            fontWeight: '800',
+        this.elevatorTitleText = s.add.text(panelW * 0.5, 26, 'ELEVATOR', {
+            fontFamily: UI_FONT,
+            fontSize: '12px',
+            fontStyle: 'bold',
             color: '#fef3c7',
-            resolution: TEXT_RESOLUTION
+            padding: TEXT_PAD,
+            resolution: this._textResolution
         }).setOrigin(0.5);
-        if (typeof title.setLetterSpacing === 'function') {
-            title.setLetterSpacing(2.5);
+        if (typeof this.elevatorTitleText.setLetterSpacing === 'function') {
+            this.elevatorTitleText.setLetterSpacing(2.2);
         }
 
-        this.elevatorContainer.add([panelBg, title]);
+        this.elevatorContainer.add([panelBg, this.elevatorTitleText]);
 
         if (hasPagination) {
             const footerDivider = s.add.graphics()
@@ -820,11 +1022,12 @@ export class GameHUD {
 
             const centerY = footerY + 19;
             this.elevatorPageText = s.add.text(panelW * 0.5, centerY, '', {
-                fontFamily: 'system-ui, -apple-system, sans-serif',
-                fontSize: '10.5px',
-                fontWeight: '800',
+                fontFamily: UI_FONT,
+                fontSize: '11px',
+                fontStyle: 'bold',
                 color: '#cbd5e1',
-                resolution: TEXT_RESOLUTION
+                padding: TEXT_PAD,
+                resolution: this._textResolution
             }).setOrigin(0.5);
 
             this.elevatorContainer.add([footerDivider, this.elevatorPageText]);
@@ -838,20 +1041,22 @@ export class GameHUD {
             const rowContainer = s.add.container(padX, y);
             const btnBg = s.add.graphics();
 
-            const label = s.add.text(23, btnH * 0.5, '', {
-                fontFamily: 'system-ui, -apple-system, sans-serif',
+            const label = s.add.text(23, Math.round(btnH * 0.5), '', {
+                fontFamily: UI_FONT,
                 fontSize: '12px',
-                fontWeight: '800',
+                fontStyle: 'bold',
                 color: '#f1f5f9',
-                resolution: TEXT_RESOLUTION
+                padding: TEXT_PAD,
+                resolution: this._textResolution
             }).setOrigin(0, 0.5);
 
-            const badge = s.add.text(btnW - 11, btnH * 0.5, '', {
-                fontFamily: 'system-ui, -apple-system, sans-serif',
-                fontSize: '9px',
-                fontWeight: '800',
+            const badge = s.add.text(btnW - 11, Math.round(btnH * 0.5), '', {
+                fontFamily: UI_FONT,
+                fontSize: '10px',
+                fontStyle: 'bold',
                 color: '#64748b',
-                resolution: TEXT_RESOLUTION
+                padding: TEXT_PAD,
+                resolution: this._textResolution
             }).setOrigin(1, 0.5);
 
             rowContainer.add([btnBg, label, badge]);
@@ -1102,11 +1307,12 @@ export class GameHUD {
                 .lineStyle(2.5, accentColor, 0.85).strokeCircle(0, 0, radius);
 
             const txt = s.add.text(0, 0, symbol, {
-                fontFamily: 'system-ui, -apple-system, sans-serif',
+                fontFamily: UI_FONT,
                 fontSize: `${Math.round(radius * 0.72)}px`,
-                fontWeight: '900',
+                fontStyle: 'bold',
                 color: '#fef08a',
-                resolution: TEXT_RESOLUTION
+                padding: TEXT_PAD,
+                resolution: this._textResolution
             }).setOrigin(0.5);
 
             c.add([bg, txt]);
@@ -1141,10 +1347,51 @@ export class GameHUD {
         this.touchControls = { root, leftBtn, rightBtn, jumpBtn, dashBtn, resetBtn };
     }
 
+    refreshTextResolution() {
+        const nextRes = getTextResolution(this.scene);
+        if (nextRes !== this._textResolution) {
+            this._textResolution = nextRes;
+
+            [
+                this.goldValueText,
+                ...(this.goldRateLabels || []),
+                this.goldRateSecText,
+                this.goldRateMinText,
+                this.goldRateHourText,
+                this.timerValueText,
+                this.timerRecordText,
+                this.elevatorTitleText,
+                this.elevatorPageText
+            ].forEach((t) => applyTextResolution(t, nextRes));
+
+            if (this.floorButtons) {
+                this.floorButtons.forEach((slot) => {
+                    applyTextResolution(slot.label, nextRes);
+                    applyTextResolution(slot.badge, nextRes);
+                });
+            }
+
+            if (this.touchControls?.root) {
+                this.touchControls.root.list.forEach((c) => {
+                    c.list?.forEach((child) => {
+                        if (child.type === 'Text') applyTextResolution(child, nextRes);
+                    });
+                });
+            }
+
+            this._lastGoldPillW = 0;
+            this._updateGoldText(this._rollingGold !== null ? this._rollingGold : this.progress.gold);
+            this.refreshGoldRates();
+        }
+
+        this.scene.recordScreen?.refreshTextResolution?.();
+        this.scene.upgradeBlocks?.forEach((ub) => ub.refreshTextResolution?.());
+    }
+
     onResize(gameSize) {
         const { width: w, height: h } = gameSize;
-        if (this.timerHudContainer) this.timerHudContainer.setX(w * 0.5);
-        if (this.muteButtonContainer) this.muteButtonContainer.setX(w - 62);
+        if (this.timerHudContainer) this.timerHudContainer.setX(Math.round(w * 0.5));
+        if (this.muteButtonContainer) this.muteButtonContainer.setX(Math.round(w - 62));
         if (this.touchControls) {
             const { leftBtn, rightBtn, jumpBtn, dashBtn, resetBtn } = this.touchControls;
             leftBtn.cy = h - 76;
@@ -1162,6 +1409,7 @@ export class GameHUD {
             resetBtn.container.setPosition(resetBtn.cx, resetBtn.cy);
         }
         this._layoutElevatorPanel(w, h);
+        this.refreshTextResolution();
     }
 
     updateTouchInputState() {
@@ -1206,13 +1454,18 @@ export class GameHUD {
     refreshAll() {
         const p = this.progress;
         const levelId = this.scene.currentLevelData?.id || 1;
+        const prevGold = this._lastObservedGold;
+        this._lastObservedGold = p.gold;
 
         const displayedGold = this._rollingGold !== null ? this._rollingGold : p.gold;
         this._updateGoldText(displayedGold);
         this.refreshGoldRates();
 
         if (this.timerRecordText) {
-            this.timerRecordText.setText(`BEST ${formatRunTime(p.getBestTimeMs(levelId))}`);
+            const nextBest = `BEST ${formatRunTime(p.getBestTimeMs(levelId))}`;
+            if (this.timerRecordText.text !== nextBest) {
+                this.timerRecordText.setText(nextBest);
+            }
         }
         if (this.scene.recordScreen) {
             this.scene.recordScreen.updateData(
@@ -1228,6 +1481,10 @@ export class GameHUD {
             this.refreshElevatorSelector();
         }
         this.syncVisibility();
+
+        if (this._rollingGold === null && p.gold > prevGold) {
+            this._queueMiniGoldGain(p.gold - prevGold);
+        }
     }
 
     syncVisibility() {
@@ -1259,11 +1516,20 @@ export class GameHUD {
         }
     }
 
-    popGoldHud() {}
+    popGoldHud(amount = 0) {
+        if (amount > 0) {
+            this._queueMiniGoldGain(amount);
+        } else {
+            this._playMiniPulse();
+        }
+    }
 
     setTimerMs(ms) {
         if (this.timerValueText) {
-            this.timerValueText.setText(formatRunTime(ms));
+            const next = formatRunTime(ms);
+            if (this.timerValueText.text !== next) {
+                this.timerValueText.setText(next);
+            }
         }
     }
 
@@ -1276,6 +1542,10 @@ export class GameHUD {
         if (this._onGameOut) {
             this.scene.input.off('gameout', this._onGameOut);
             this._onGameOut = null;
+        }
+        if (this._onWindowResize && typeof window !== 'undefined') {
+            window.removeEventListener('resize', this._onWindowResize);
+            this._onWindowResize = null;
         }
         if (this.floorButtons) {
             this.floorButtons.forEach((slot) => {

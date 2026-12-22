@@ -1,6 +1,55 @@
-const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 3));
-const UI_FONT = 'system-ui, -apple-system, sans-serif';
-const MONO_FONT = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+export const UI_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+export const MONO_FONT = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace';
+
+export function getTextResolution(scene = null) {
+    const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
+    let displayScale = 1;
+
+    if (scene?.scale?.displaySize && scene?.scale?.gameSize?.width) {
+        displayScale = scene.scale.displaySize.width / scene.scale.gameSize.width;
+    } else if (typeof window !== 'undefined') {
+        displayScale = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    }
+
+    const effectiveRatio = Math.max(dpr, dpr * displayScale);
+    return effectiveRatio >= 1.25 ? 3 : 2;
+}
+
+export function applyTextResolution(textObj, resolution) {
+    if (!textObj?.active || !textObj.style) return;
+    if (textObj.style.resolution !== resolution) {
+        textObj.setResolution(resolution);
+    }
+}
+
+export function fitTextToWidth(textObj, maxWidth, baseFontSize, minFontSize = 10) {
+    if (!textObj?.active) return 1;
+    const base = Math.round(baseFontSize);
+    const minSize = Math.max(8, Math.round(minFontSize));
+
+    textObj.setScale(1);
+    const currentSize = parseInt(textObj.style?.fontSize, 10);
+    if (currentSize !== base) {
+        textObj.setFontSize(`${base}px`);
+    }
+
+    if (textObj.width <= maxWidth) return 1;
+
+    let size = Math.max(minSize, Math.floor(base * (maxWidth / Math.max(1, textObj.width))));
+    textObj.setFontSize(`${size}px`);
+
+    while (textObj.width > maxWidth && size > minSize) {
+        size -= 1;
+        textObj.setFontSize(`${size}px`);
+    }
+
+    if (textObj.width > maxWidth && textObj.width > 0) {
+        const scale = maxWidth / textObj.width;
+        textObj.setScale(scale);
+        return scale;
+    }
+    return 1;
+}
 
 export function formatRunTime(ms) {
     if (ms === null || ms === undefined || !Number.isFinite(ms)) {
@@ -21,11 +70,16 @@ export function formatGold(value) {
 export class RecordScreen {
     constructor(scene, x, floorY, levelId = 1) {
         this.scene = scene;
-        this.x = x;
-        this.floorY = floorY;
+        this.x = Math.round(x);
+        this.floorY = Math.round(floorY);
         this.levelId = levelId;
+        this.textResolution = getTextResolution(scene);
+        this._lastBestTimeMs = undefined;
+        this._lastCloneGain = undefined;
+        this._lastPlayerGain = undefined;
+        this._recordBaseScale = 1;
 
-        this.root = scene.add.container(x, floorY);
+        this.root = scene.add.container(this.x, this.floorY);
         this.root.setDepth(3);
 
         const bg = scene.add.graphics();
@@ -68,8 +122,8 @@ export class RecordScreen {
         bg.lineStyle(1.2, 0x334155, 0.9);
         bg.strokeRoundedRect(-screenW * 0.5 + 8, screenY - screenH * 0.5 + 25, screenW - 16, screenH - 33, 8);
 
-        // Scanlines subtiles
-        bg.lineStyle(1, 0x38bdf8, 0.05);
+        // Scanlines très discrètes pour préserver la lisibilité du texte
+        bg.lineStyle(1, 0x38bdf8, 0.035);
         for (let ly = screenY - screenH * 0.5 + 31; ly < screenY + screenH * 0.5 - 12; ly += 6) {
             bg.beginPath();
             bg.moveTo(-screenW * 0.5 + 12, ly);
@@ -91,44 +145,63 @@ export class RecordScreen {
         bg.lineTo(screenW * 0.5 - 20, gainsBoxTop + gainsBoxH * 0.5);
         bg.strokePath();
 
+        const crispShadow = { offsetX: 0, offsetY: 1, color: '#000000', blur: 0, fill: true };
+        const textPad = { x: 3, y: 2 };
+
         this.headerText = scene.add.text(0, screenY - screenH * 0.5 + 13, `★ LEVEL ${levelId} • RECORD ★`, {
             fontFamily: UI_FONT,
-            fontSize: '11.5px',
-            fontWeight: '900',
+            fontSize: '12px',
+            fontStyle: 'bold',
             color: '#fbbf24',
-            resolution: TEXT_RESOLUTION
+            padding: textPad,
+            shadow: crispShadow,
+            resolution: this.textResolution
         }).setOrigin(0.5);
+        if (typeof this.headerText.setLetterSpacing === 'function') {
+            this.headerText.setLetterSpacing(0.6);
+        }
+        fitTextToWidth(this.headerText, screenW - 22, 12, 10);
 
         this.recordLabel = scene.add.text(0, screenY - 41, 'BEST TIME', {
             fontFamily: UI_FONT,
-            fontSize: '10px',
-            fontWeight: '800',
+            fontSize: '11px',
+            fontStyle: 'bold',
             color: '#94a3b8',
-            resolution: TEXT_RESOLUTION
+            padding: textPad,
+            resolution: this.textResolution
         }).setOrigin(0.5);
+        if (typeof this.recordLabel.setLetterSpacing === 'function') {
+            this.recordLabel.setLetterSpacing(1.2);
+        }
 
         this.recordValue = scene.add.text(0, screenY - 14, '--.-- s', {
             fontFamily: MONO_FONT,
-            fontSize: '26px',
-            fontWeight: '900',
+            fontSize: '28px',
+            fontStyle: 'bold',
             color: '#fef08a',
-            resolution: TEXT_RESOLUTION
+            padding: textPad,
+            shadow: crispShadow,
+            resolution: this.textResolution
         }).setOrigin(0.5);
 
         this.gainText = scene.add.text(0, gainsBoxTop + 14, 'CLONE GAIN: 0.1 Gold / run', {
             fontFamily: UI_FONT,
             fontSize: '12px',
-            fontWeight: '900',
+            fontStyle: 'bold',
             color: '#67e8f9',
-            resolution: TEXT_RESOLUTION
+            padding: textPad,
+            shadow: crispShadow,
+            resolution: this.textResolution
         }).setOrigin(0.5);
 
         this.playerGainText = scene.add.text(0, gainsBoxTop + 42, 'YOUR GAIN: 1 Gold / run', {
             fontFamily: UI_FONT,
             fontSize: '12px',
-            fontWeight: '900',
+            fontStyle: 'bold',
             color: '#fbbf24',
-            resolution: TEXT_RESOLUTION
+            padding: textPad,
+            shadow: crispShadow,
+            resolution: this.textResolution
         }).setOrigin(0.5);
 
         this.root.add([
@@ -143,34 +216,61 @@ export class RecordScreen {
         this.updateData(null, 0.1, 1);
     }
 
-    _fitTextWidth(textObj, maxWidth) {
-        textObj.setScale(1);
-        if (textObj.width > maxWidth) {
-            textObj.setScale(maxWidth / textObj.width);
-        }
+    refreshTextResolution() {
+        const nextRes = getTextResolution(this.scene);
+        if (nextRes === this.textResolution) return;
+        this.textResolution = nextRes;
+
+        [
+            this.headerText,
+            this.recordLabel,
+            this.recordValue,
+            this.gainText,
+            this.playerGainText
+        ].forEach((t) => applyTextResolution(t, nextRes));
+
+        fitTextToWidth(this.headerText, this.screenW - 22, 12, 10);
+
+        const prevBest = this._lastBestTimeMs;
+        const prevClone = this._lastCloneGain;
+        const prevPlayer = this._lastPlayerGain;
+        this._lastBestTimeMs = undefined;
+        this._lastCloneGain = undefined;
+        this._lastPlayerGain = undefined;
+        this.updateData(prevBest ?? null, prevClone ?? 0.1, prevPlayer ?? 1);
     }
 
     updateData(bestTimeMs, cloneGoldPerRun, playerGoldPerRun = 1) {
-        const maxInnerW = this.screenW - 36;
+        const maxInnerW = this.screenW - 34;
 
-        this.recordValue.setText(formatRunTime(bestTimeMs));
-        this.recordValue.setColor(bestTimeMs !== null ? '#fef08a' : '#64748b');
-        this._fitTextWidth(this.recordValue, maxInnerW);
+        if (bestTimeMs !== this._lastBestTimeMs) {
+            this._lastBestTimeMs = bestTimeMs;
+            this.recordValue.setText(formatRunTime(bestTimeMs));
+            this.recordValue.setColor(bestTimeMs !== null ? '#fef08a' : '#64748b');
+            this._recordBaseScale = fitTextToWidth(this.recordValue, maxInnerW, 28, 16);
+        }
 
-        this.gainText.setText(`CLONE GAIN: ${formatGold(cloneGoldPerRun)} Gold / run`);
-        this._fitTextWidth(this.gainText, maxInnerW);
+        if (cloneGoldPerRun !== this._lastCloneGain) {
+            this._lastCloneGain = cloneGoldPerRun;
+            this.gainText.setText(`CLONE GAIN: ${formatGold(cloneGoldPerRun)} Gold / run`);
+            fitTextToWidth(this.gainText, maxInnerW, 12, 10);
+        }
 
-        this.playerGainText.setText(`YOUR GAIN: ${formatGold(playerGoldPerRun)} Gold / run`);
-        this._fitTextWidth(this.playerGainText, maxInnerW);
+        if (playerGoldPerRun !== this._lastPlayerGain) {
+            this._lastPlayerGain = playerGoldPerRun;
+            this.playerGainText.setText(`YOUR GAIN: ${formatGold(playerGoldPerRun)} Gold / run`);
+            fitTextToWidth(this.playerGainText, maxInnerW, 12, 10);
+        }
     }
 
     flashNewRecord() {
+        const baseScale = this._recordBaseScale || 1;
         this.scene.tweens.killTweensOf(this.recordValue);
-        this.recordValue.setScale(1.18);
+        this.recordValue.setScale(baseScale * 1.16);
         this.scene.tweens.add({
             targets: this.recordValue,
-            scaleX: 1,
-            scaleY: 1,
+            scaleX: baseScale,
+            scaleY: baseScale,
             duration: 420,
             ease: 'Back.easeOut'
         });
@@ -181,6 +281,7 @@ export class RecordScreen {
     }
 
     destroy() {
+        if (this.recordValue) this.scene.tweens.killTweensOf(this.recordValue);
         if (this.root) this.root.destroy();
     }
 }
