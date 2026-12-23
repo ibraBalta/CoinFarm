@@ -1,13 +1,13 @@
 import Phaser from 'phaser';
-import { soundFX } from '../audio/SoundFX.js';
+import {soundFX} from '../audio/SoundFX.js';
 import {
-    formatGold,
-    UI_FONT,
-    CRISP_SHADOW,
-    TEXT_PAD,
-    getTextResolution,
     applyTextResolution,
-    fitTextToWidth
+    CRISP_SHADOW,
+    fitTextToWidth,
+    formatGold,
+    getTextResolution,
+    TEXT_PAD,
+    UI_FONT
 } from '../ui/uiTheme.js';
 
 export const SLOT_BONUS_DURATION_MS = 3 * 60 * 1000;   // 3 minutes
@@ -22,11 +22,11 @@ export const BET_TIERS = [
 ];
 
 export const CASE_SYMBOLS = [
-    { id: 'empty', value: 0.0, label: '+0.0x', color: 0x64748b, glow: 0x1e293b, textHex: '#94a3b8' },
-    { id: 'bronze', value: 0.1, label: '+0.1x', color: 0xd97706, glow: 0x7c2d12, textHex: '#fdba74' },
-    { id: 'silver', value: 0.4, label: '+0.4x', color: 0xcbd5e1, glow: 0x475569, textHex: '#f8fafc' },
-    { id: 'gold', value: 0.7, label: '+0.7x', color: 0xfbbf24, glow: 0x78350f, textHex: '#fef08a' },
-    { id: 'diamond', value: 1.0, label: '+1.0x', color: 0x38bdf8, glow: 0x0c4a6e, textHex: '#7dd3fc' }
+    { id: 'empty', value: 0.0, label: '+0%', color: 0x64748b, glow: 0x1e293b, textHex: '#94a3b8' },
+    { id: 'bronze', value: 0.1, label: '+10%', color: 0xd97706, glow: 0x7c2d12, textHex: '#fdba74' },
+    { id: 'silver', value: 0.4, label: '+40%', color: 0xcbd5e1, glow: 0x475569, textHex: '#f8fafc' },
+    { id: 'gold', value: 0.7, label: '+70%', color: 0xfbbf24, glow: 0x78350f, textHex: '#fef08a' },
+    { id: 'diamond', value: 1.0, label: '+100%', color: 0x38bdf8, glow: 0x0c4a6e, textHex: '#7dd3fc' }
 ];
 
 const THEME = {
@@ -207,7 +207,7 @@ export class SlotMachine {
 
             const box = s.add.graphics();
             const icon = s.add.image(0, -24, 'slot_case_empty').setScale(1.14);
-            const valueText = s.add.text(0, 44, '+0.0x', {
+            const valueText = s.add.text(0, 44, '+0%', {
                 fontFamily: UI_FONT,
                 fontSize: '32px',
                 fontStyle: 'bold',
@@ -265,7 +265,7 @@ export class SlotMachine {
 
         const container = s.add.container(centerX, sy).setDepth(8);
         const bg = s.add.graphics();
-        const text = s.add.text(0, 0, '+0.1x  ➔  +3.0x', {
+        const text = s.add.text(0, 0, '+10%  ➔  +300%', {
             fontFamily: UI_FONT,
             fontSize: '21px',
             fontStyle: 'bold',
@@ -277,7 +277,7 @@ export class SlotMachine {
 
         container.add([bg, text]);
         this.topScreen = { container, bg, text, sw, sh, lastKey: '' };
-        this.drawTopLedScreen('+0.1x  ➔  +3.0x', '#fef08a', THEME.frameGold);
+        this.drawTopLedScreen('+10%  ➔  +300%', '#fef08a', THEME.frameGold);
     }
 
     drawTopLedScreen(label, textColor, borderColor) {
@@ -524,10 +524,10 @@ export class SlotMachine {
         if (this.state === 'rolling') return;
         const remBonus = this.progress.getSlotBonusRemainingMs();
         if (remBonus > 0) {
-            const bonusAdd = this.progress.slotBonusAdd.toFixed(1);
-            this.drawTopLedScreen(`★ +${bonusAdd}x GOLD  •  ${formatCountdown(remBonus)} ★`, '#34d399', THEME.frameEmerald);
+            const bonusPct = Math.round(this.progress.slotBonusAdd * 100);
+            this.drawTopLedScreen(`+${bonusPct}% GOLD (GLOBAL)  •  ${formatCountdown(remBonus)}`, '#34d399', THEME.frameEmerald);
         } else {
-            this.drawTopLedScreen('+0.1x  ➔  +3.0x', '#fef08a', THEME.frameGold);
+            this.drawTopLedScreen('BONUS GOLD (+10% ➔ +300%)', '#fef08a', THEME.frameGold);
         }
     }
 
@@ -745,7 +745,7 @@ export class SlotMachine {
             cObj.fever = false;
         });
 
-        this.drawTopLedScreen('+0.0x', '#7dd3fc', THEME.frameCyan);
+        this.drawTopLedScreen('+0%', '#7dd3fc', THEME.frameCyan);
         this.drawPlayPod();
 
         const isHighStakes = (rolled[0].value + rolled[1].value) >= 1.1;
@@ -788,22 +788,23 @@ export class SlotMachine {
         }
 
         if (forcedFloor) {
-            this.scene.spawnCelebrationText(cObj.cx, cObj.cy - 98, 'MIN +0.1x', '#fdba74', 850, 22);
+            this.scene.spawnCelebrationText(cObj.cx, cObj.cy - 98, 'MIN +10%', '#fdba74', 850, 22);
         }
 
         const lockedSum = this.cases
             .filter((c) => !c.rolling)
             .reduce((acc, c) => acc + c.symbol.value, 0);
         const roundedSum = Math.round(lockedSum * 10) / 10;
+        const sumPct = Math.round(roundedSum * 100);
 
         if (idx < 2) {
             this.drawTopLedScreen(
-                `+${roundedSum.toFixed(1)}x`,
+                `+${sumPct}%`,
                 triggerFever ? '#fda4af' : '#7dd3fc',
                 triggerFever ? THEME.frameFever : THEME.frameCyan
             );
         } else {
-            this.drawTopLedScreen(`+${roundedSum.toFixed(1)}x`, '#fef08a', THEME.frameGold);
+            this.drawTopLedScreen(`+${sumPct}%`, '#fef08a', THEME.frameGold);
             const timer = this.scene.time.delayedCall(220, () => this.finishRoll(roundedSum));
             this._pendingTimers.push(timer);
         }
@@ -886,7 +887,8 @@ export class SlotMachine {
         const orbTint = isJackpot ? 0x38bdf8 : (isBig ? 0xfbbf24 : 0x34d399);
 
         // Flying "+X.Xx" pill from machine to top-left HUD
-        const flyLabel = s.add.text(originX, originY, `+${bonusAdd.toFixed(1)}x`, {
+        const bonusPct = Math.round(bonusAdd * 100);
+        const flyLabel = s.add.text(originX, originY, `+${bonusPct}%`, {
             fontFamily: UI_FONT,
             fontSize: isBig ? '28px' : '24px',
             fontStyle: 'bold',
@@ -1011,8 +1013,7 @@ export class SlotMachine {
                 this._rollTickAccum = 0;
                 this.cases.forEach((cObj, idx) => {
                     if (!cObj.rolling) return;
-                    const randSym = CASE_SYMBOLS[Math.floor(Math.random() * CASE_SYMBOLS.length)];
-                    cObj.symbol = randSym;
+                    cObj.symbol = CASE_SYMBOLS[Math.floor(Math.random() * CASE_SYMBOLS.length)];
                     this.drawCase(cObj, false);
                     soundFX.playSlotTick(idx);
                 });

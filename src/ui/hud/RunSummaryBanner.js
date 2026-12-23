@@ -81,7 +81,8 @@ export class RunSummaryBanner {
             goldStr = `+${formatGold(earnedGold)}  (+${formatGold(firstClearBonus)} BONUS)`;
         }
         if (slotMultiplier > 1) {
-            goldStr += `  •  ×${slotMultiplier.toFixed(1)}`;
+            const pct = Math.round((slotMultiplier - 1) * 100);
+            goldStr += `  •  +${pct}%`;
         }
         const goldText = s.add.text(0, 24, goldStr, {
             fontFamily: UI_FONT,
@@ -117,7 +118,7 @@ export class RunSummaryBanner {
             ease: 'Back.easeOut'
         });
 
-        const holdMs = (isFirstClear || isNewRecord) ? 3200 : 2400;
+        const holdMs = (isFirstClear || isNewRecord) ? 4000 : 3000;
         this._hideTimer = s.time.delayedCall(holdMs, () => {
             this._hideTimer = null;
             if (!container.active) return;

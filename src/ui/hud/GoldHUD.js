@@ -446,9 +446,9 @@ export class GoldHUD {
         const m = Math.floor(totalSec / 60);
         const sec = totalSec % 60;
         const timerStr = `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
-        const bonusStr = `+${this.progress.slotBonusAdd.toFixed(1)}x`;
+        const bonusPct = Math.round(this.progress.slotBonusAdd * 100);
 
-        this.slotBonusText.setText(`★ ${bonusStr}  ${timerStr}`);
+        this.slotBonusText.setText(`★ +${bonusPct}%  ${timerStr}`);
         const badgeW = Math.ceil(this.slotBonusText.width + 24);
         const badgeH = 28;
 
