@@ -5,6 +5,7 @@ import { TimerHUD } from './hud/TimerHUD.js';
 import { MuteButton } from './hud/MuteButton.js';
 import { TouchControls } from './hud/TouchControls.js';
 import { ElevatorPanel } from './hud/ElevatorPanel.js';
+import { RunSummaryBanner } from './hud/RunSummaryBanner.js';
 
 export class GameHUD {
     constructor(scene, progress) {
@@ -18,6 +19,7 @@ export class GameHUD {
         this.timerHUD = new TimerHUD(scene, this._textResolution, safeInsets);
         this.muteButton = new MuteButton(scene, progress, safeInsets);
         this.touchControlsWidget = new TouchControls(scene, progress, this._textResolution, safeInsets);
+        this.runSummaryBanner = new RunSummaryBanner(scene, this._textResolution, safeInsets);
         this.elevatorPanel = new ElevatorPanel(scene, progress, this._textResolution, {
             hasTouchControls: this.touchControlsWidget.isEnabled,
             safeInsets,
@@ -57,8 +59,13 @@ export class GameHUD {
         this.goldRewardFX.playLevelFinishCoins(worldX, worldY, opts);
     }
 
+    showRunSummary(summaryData) {
+        this.runSummaryBanner?.show(summaryData);
+    }
+
     clearRewardFx() {
         this.goldRewardFX.clear();
+        this.runSummaryBanner?.clear();
     }
 
     refreshElevatorSelector() {
@@ -103,10 +110,12 @@ export class GameHUD {
             this.timerHUD.refreshTextResolution(nextRes);
             this.elevatorPanel.refreshTextResolution(nextRes);
             this.touchControlsWidget.refreshTextResolution(nextRes);
+            this.runSummaryBanner?.refreshTextResolution(nextRes);
         }
 
         this.scene.recordScreen?.refreshTextResolution?.();
         this.scene.upgradeBlocks?.forEach((ub) => ub.refreshTextResolution?.());
+        this.scene.slotMachine?.refreshTextResolution?.();
     }
 
     onResize(gameSize) {
@@ -117,6 +126,7 @@ export class GameHUD {
         this.timerHUD.onResize(w, safeInsets);
         this.muteButton.onResize(w, safeInsets);
         this.touchControlsWidget.onResize(w, h, safeInsets);
+        this.runSummaryBanner?.onResize(w, safeInsets);
         this.elevatorPanel.layout(w, h, safeInsets);
         this.refreshTextResolution();
     }
@@ -131,6 +141,7 @@ export class GameHUD {
             : p.gold;
         this.goldHUD.setDisplayedGold(displayedGold);
         this.goldHUD.refreshRates();
+        this.goldHUD.updateSlotBonusBadge(true);
 
         this.timerHUD.setBestTimeMs(p.getBestTimeMs(levelId));
 
@@ -178,6 +189,7 @@ export class GameHUD {
         this.timerHUD.destroy();
         this.muteButton.destroy();
         this.touchControlsWidget.destroy();
+        this.runSummaryBanner?.destroy();
         this.elevatorPanel.destroy();
     }
 }

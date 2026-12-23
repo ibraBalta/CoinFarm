@@ -762,6 +762,146 @@ class SoundFXManager {
             this._playGoldCoin(pitch, vol, delay, pan);
         }
     }
+
+    playSlotStart() {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+
+        // Coin drop + mechanical lever pull + rising spin whoosh
+        this._playGoldCoin(1340, 0.065, 0, -0.25);
+        this._playGoldCoin(1680, 0.055, 0.06, 0.25);
+        this._playPokerChipClack(0.095, 0.04, 0, 0.85);
+
+        const now = ctx.currentTime + 0.05;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(160, now);
+        osc.frequency.exponentialRampToValueAtTime(520, now + 0.26);
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(900, now);
+        filter.frequency.exponentialRampToValueAtTime(2400, now + 0.26);
+
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.075, now + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        this._routeNode(gain, { pan: 0 });
+        osc.start(now);
+        osc.stop(now + 0.3);
+    }
+
+    playSlotTick(reelIndex = 1) {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+
+        const pan = (reelIndex - 1) * 0.35;
+        const baseFreq = 720 + reelIndex * 75;
+        this._playTone({
+            type: 'triangle',
+            freq: this._vary(baseFreq, 0.03),
+            endFreq: baseFreq * 0.72,
+            duration: 0.028,
+            vol: 0.022,
+            attack: 0.002,
+            pan
+        });
+    }
+
+    playSlotStop(reelIndex = 1, isPerfect = false, isFever = false) {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+
+        const pan = (reelIndex - 1) * 0.38;
+        this._playPokerChipClack(0.11, 0, pan, 0.92 + reelIndex * 0.08);
+
+        const notes = [392.00, 493.88, 587.33];
+        const freq = notes[reelIndex % notes.length];
+        this._playVibraphoneNote(freq, isPerfect ? 0.36 : 0.24, isPerfect ? 0.095 : 0.075, 0.01, pan);
+
+        if (isPerfect) {
+            this._playTone({
+                type: 'sine',
+                freq: freq * 2,
+                duration: 0.26,
+                vol: 0.065,
+                delay: 0.03,
+                attack: 0.004,
+                pan
+            });
+            this._playCoinShimmer(freq * 2.5, 0.028, 0.2, 0.04, pan);
+        }
+
+        if (isFever) {
+            // Tension rising shimmer when 2 reels match!
+            this._playTone({
+                type: 'triangle',
+                freq: 523.25,
+                endFreq: 783.99,
+                duration: 0.32,
+                vol: 0.06,
+                delay: 0.06,
+                attack: 0.01,
+                roomSend: 0.2
+            });
+        }
+    }
+
+    playSlotWin(tier = 'pair') {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+
+        if (tier === 'jackpot') {
+            this.playNewRecord();
+            return;
+        }
+
+        if (tier === 'triple') {
+            const fanfare = [
+                { freq: 392.00, delay: 0.0, dur: 0.2, pan: -0.3 },
+                { freq: 493.88, delay: 0.08, dur: 0.2, pan: -0.1 },
+                { freq: 587.33, delay: 0.16, dur: 0.24, pan: 0.15 },
+                { freq: 783.99, delay: 0.25, dur: 0.55, pan: 0.0, final: true }
+            ];
+            fanfare.forEach((n) => {
+                this._playWarmBrass(n.freq, n.dur, n.final ? 0.09 : 0.068, n.delay, n.pan);
+                this._playVibraphoneNote(n.freq, n.dur * 1.1, n.final ? 0.09 : 0.065, n.delay, n.pan);
+            });
+            for (let i = 0; i < 8; i++) {
+                this._playGoldCoin(1200 + (i % 4) * 110, 0.05, 0.12 + i * 0.065, Math.sin(i * 1.7) * 0.5);
+            }
+            return;
+        }
+
+        // 'pair' or 'lucky'
+        this._playVibraphoneNote(440.00, 0.22, 0.07, 0.0, -0.2);
+        this._playVibraphoneNote(554.37, 0.34, 0.08, 0.08, 0.2);
+        this._playGoldCoin(1320, 0.05, 0.1, -0.15);
+        this._playGoldCoin(1560, 0.055, 0.18, 0.15);
+    }
+
+    playSlotLose() {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+
+        const notes = [246.94, 220.00, 185.00];
+        notes.forEach((freq, i) => {
+            this._playTone({
+                type: 'triangle',
+                freq,
+                endFreq: freq * 0.94,
+                duration: 0.16,
+                vol: 0.055,
+                delay: i * 0.1,
+                filterFreq: 950,
+                attack: 0.008
+            });
+        });
+    }
 }
 
 export const soundFX = new SoundFXManager();

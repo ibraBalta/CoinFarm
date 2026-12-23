@@ -291,6 +291,10 @@ export class ProgressManager {
         this.completedLevels = [];
         this.cloneTimersByLevel = {};
         this._hasPendingSave = false;
+        this.slotBetIndex = 0;
+        this.slotBonusAdd = 0;
+        this.slotBonusExpiresAt = 0;
+        this.slotCooldownExpiresAt = 0;
 
         this.levelStates = {};
         for (let i = 0; i < ALL_LEVEL_IDS.length; i++) {
@@ -351,10 +355,50 @@ export class ProgressManager {
     get bestTimeMs() { return this.getBestTimeMs(1); }
     get bestRunRecording() { return this.getBestRunRecording(1); }
 
+    getSlotBonusRemainingMs(now = Date.now()) {
+        if (!this.slotBonusAdd || !this.slotBonusExpiresAt) return 0;
+        return Math.max(0, this.slotBonusExpiresAt - now);
+    }
+
+    getSlotCooldownRemainingMs(now = Date.now()) {
+        if (!this.slotCooldownExpiresAt) return 0;
+        return Math.max(0, this.slotCooldownExpiresAt - now);
+    }
+
+    isSlotBonusActive(now = Date.now()) {
+        return this.slotBonusAdd > 0 && this.getSlotBonusRemainingMs(now) > 0;
+    }
+
+    getSlotGoldMultiplier(now = Date.now()) {
+        if (!this.isSlotBonusActive(now)) return 1;
+        return Math.round((1 + this.slotBonusAdd) * 10) / 10;
+    }
+
+    setSlotBetIndex(idx) {
+        const next = Math.max(0, Math.min(4, Math.floor(Number(idx) || 0)));
+        this.slotBetIndex = next;
+        this.save(false, 1, true);
+    }
+
+    activateSlotBonus(bonusAdd, durationMs = 180000, cooldownMs = 300000) {
+        const now = Date.now();
+        this.slotBonusAdd = Math.max(0.1, Math.round(bonusAdd * 10) / 10);
+        this.slotBonusExpiresAt = now + durationMs;
+        this.slotCooldownExpiresAt = now + cooldownMs;
+        this.save(false, 1, true);
+    }
+
+    resetSlotMachineState() {
+        this.slotBetIndex = 0;
+        this.slotBonusAdd = 0;
+        this.slotBonusExpiresAt = 0;
+        this.slotCooldownExpiresAt = 0;
+    }
+
     getGoldPerRun(levelId = 1) {
         const id = normalizeLevelId(levelId);
         const lv = this.getUpgradeLevel('gold_per_run', id);
-        return getGoldPerRunValue(lv, id);
+        return Math.round(getGoldPerRunValue(lv, id) * this.getSlotGoldMultiplier() * 100) / 100;
     }
 
     getCloneCount(levelId = 1) {
@@ -632,6 +676,18 @@ export class ProgressManager {
                 if (Number.isFinite(parsed.gold) && parsed.gold >= 0) {
                     this.gold = Math.round(parsed.gold * 1000) / 1000;
                 }
+                if (Number.isFinite(parsed.slotBetIndex)) {
+                    this.slotBetIndex = Math.max(0, Math.min(4, Math.floor(parsed.slotBetIndex)));
+                }
+                if (Number.isFinite(parsed.slotBonusAdd) && parsed.slotBonusAdd >= 0) {
+                    this.slotBonusAdd = Math.round(parsed.slotBonusAdd * 10) / 10;
+                }
+                if (Number.isFinite(parsed.slotBonusExpiresAt) && parsed.slotBonusExpiresAt > 0) {
+                    this.slotBonusExpiresAt = parsed.slotBonusExpiresAt;
+                }
+                if (Number.isFinite(parsed.slotCooldownExpiresAt) && parsed.slotCooldownExpiresAt > 0) {
+                    this.slotCooldownExpiresAt = parsed.slotCooldownExpiresAt;
+                }
                 if (Array.isArray(parsed.completedLevels)) {
                     this.completedLevels = [
                         ...new Set(parsed.completedLevels.filter(isValidCompletedLevelId))
@@ -793,6 +849,10 @@ export class ProgressManager {
                 PROGRESS_STORAGE_KEY,
                 JSON.stringify({
                     gold: this.gold,
+                    slotBetIndex: this.slotBetIndex,
+                    slotBonusAdd: this.slotBonusAdd,
+                    slotBonusExpiresAt: this.slotBonusExpiresAt,
+                    slotCooldownExpiresAt: this.slotCooldownExpiresAt,
                     unlockedLevel: this.unlockedLevel,
                     completedLevels: this.completedLevels,
                     globalUpgrades: { ...this.globalUpgrades },
@@ -843,6 +903,7 @@ export class ProgressManager {
 
         this.gold = 0;
         this._hasPendingSave = false;
+        this.resetSlotMachineState();
 
         this.completedLevels = this.completedLevels.filter((lvl) => {
             if (isBonusLevel(lvl)) {
@@ -867,6 +928,9 @@ export class ProgressManager {
                 this.levelStates[id] = createEmptyLevelState();
                 delete this.cloneTimersByLevel[id];
                 cgSDK.removeDataItem(`${REPLAY_STORAGE_PREFIX}${id}`);
+                if (id === 'bonus_1') {
+                    this.resetSlotMachineState();
+                }
             }
         }
 
@@ -891,6 +955,9 @@ export class ProgressManager {
         this.levelStates[id] = createEmptyLevelState();
         delete this.cloneTimersByLevel[id];
         cgSDK.removeDataItem(`${REPLAY_STORAGE_PREFIX}${id}`);
+        if (isBonusLevel(id)) {
+            this.resetSlotMachineState();
+        }
 
         this.completedLevels = this.completedLevels.filter((lvl) => lvl !== id);
 
@@ -925,6 +992,9 @@ export class ProgressManager {
             this.levelStates[id] = createEmptyLevelState();
             delete this.cloneTimersByLevel[id];
             cgSDK.removeDataItem(`${REPLAY_STORAGE_PREFIX}${id}`);
+            if (id === 'bonus_1') {
+                this.resetSlotMachineState();
+            }
         });
 
         this.completedLevels = this.completedLevels.filter(

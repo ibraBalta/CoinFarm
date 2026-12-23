@@ -65,7 +65,10 @@ export function createLevelWithHub(stageConfig) {
             width: p.type === 'spikes' && p.x === 0 ? Math.min(p.width, stageWorldWidth - 28) : p.width,
             z: p.z ?? 1
         }))
-        : [];
+        : (stageConfig.platforms || []).map((p) => ({
+            ...p,
+            z: p.z ?? 1
+        }));
 
     const extraHubWalls = hasStage && worldHeight > hubHeight
         ? [

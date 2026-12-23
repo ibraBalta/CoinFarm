@@ -67,6 +67,21 @@ export class GoldHUD {
         this.tooltipContainer = s.add.container(0, 52).setVisible(false);
         this.tooltipBg = s.add.graphics();
 
+        this.slotBonusContainer = s.add.container(0, 50).setVisible(false);
+        this.slotBonusBg = s.add.graphics();
+        this.slotBonusText = s.add.text(12, 14, '', {
+            fontFamily: UI_FONT,
+            fontSize: '13px',
+            fontStyle: 'bold',
+            color: '#34d399',
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
+            resolution: this._textResolution
+        }).setOrigin(0, 0.5);
+        this.slotBonusContainer.add([this.slotBonusBg, this.slotBonusText]);
+        this._wasSlotBonusActive = false;
+        this._lastBonusBucket = -1;
+
         const labelStyle = {
             fontFamily: UI_FONT,
             fontSize: '12px',
@@ -124,10 +139,12 @@ export class GoldHUD {
             this.coinContainer,
             this.valueText,
             this.hitZone,
-            this.tooltipContainer
+            this.tooltipContainer,
+            this.slotBonusContainer
         ]);
 
         this.refreshRates();
+        this.updateSlotBonusBadge(true);
     }
 
     getIconScreenPos() {
@@ -394,12 +411,54 @@ export class GoldHUD {
             ...this.rateLabels,
             this.rateSecText,
             this.rateMinText,
-            this.rateHourText
+            this.rateHourText,
+            this.slotBonusText
         ].forEach((t) => applyTextResolution(t, nextRes));
 
         this._lastPillW = 0;
         this.setDisplayedGold(displayedGold);
         this.refreshRates();
+        this.updateSlotBonusBadge(true);
+    }
+
+    updateSlotBonusBadge(force = false) {
+        if (!this.slotBonusContainer?.active) return;
+        const now = Date.now();
+        const bucket = Math.floor(now / 1000);
+        if (!force && bucket === this._lastBonusBucket) return;
+        this._lastBonusBucket = bucket;
+
+        const remMs = this.progress.getSlotBonusRemainingMs?.(now) || 0;
+        const isActive = this.progress.isSlotBonusActive?.(now) && remMs > 0;
+
+        if (!isActive) {
+            this.slotBonusContainer.setVisible(false);
+            if (this.tooltipContainer) this.tooltipContainer.setY(52);
+            if (this._wasSlotBonusActive) {
+                this._wasSlotBonusActive = false;
+                this.scene.refreshAllUI?.();
+            }
+            return;
+        }
+
+        this._wasSlotBonusActive = true;
+        const totalSec = Math.max(0, Math.ceil(remMs / 1000));
+        const m = Math.floor(totalSec / 60);
+        const sec = totalSec % 60;
+        const timerStr = `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+        const bonusStr = `+${this.progress.slotBonusAdd.toFixed(1)}x`;
+
+        this.slotBonusText.setText(`★ ${bonusStr}  ${timerStr}`);
+        const badgeW = Math.ceil(this.slotBonusText.width + 24);
+        const badgeH = 28;
+
+        this.slotBonusBg.clear();
+        this.slotBonusBg.fillStyle(0x091612, 0.92).fillRoundedRect(0, 0, badgeW, badgeH, 10);
+        this.slotBonusBg.lineStyle(1.5, 0x34d399, 0.95).strokeRoundedRect(0, 0, badgeW, badgeH, 10);
+
+        this.slotBonusContainer.setPosition(0, 50);
+        this.slotBonusContainer.setVisible(true);
+        if (this.tooltipContainer) this.tooltipContainer.setY(84);
     }
 
     destroy() {

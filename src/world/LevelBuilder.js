@@ -1,4 +1,5 @@
 import { UpgradeBlock } from '../entities/UpgradeBlock.js';
+import { SlotMachine } from '../entities/SlotMachine.js';
 import { RecordScreen } from '../ui/RecordScreen.js';
 import {
     getFloorOrder,
@@ -672,10 +673,14 @@ export class LevelBuilder {
         const s = this.scene;
         this._ensureBlockTextures();
         s.activeColliders = [];
+        let hasSlotMachine = false;
         const sortedPlatforms = [...(level.platforms || [])].sort((a, b) => (a.z || 0) - (b.z || 0));
 
         sortedPlatforms.forEach((p) => {
-            if (p.type === 'upgrade_block') {
+            if (p.type === 'slot_bet' || p.type === 'slot_play') {
+                hasSlotMachine = true;
+                s.activeColliders.push(p);
+            } else if (p.type === 'upgrade_block') {
                 const lvlId = p.levelId || level.id || 1;
                 const initialLvl = progress.getUpgradeLevel(p.id, lvlId);
                 const ub = new UpgradeBlock(s, p, initialLvl, progress.gold);
@@ -714,6 +719,10 @@ export class LevelBuilder {
                 s.activeColliders.push(p);
             }
         });
+
+        if (hasSlotMachine) {
+            s.slotMachine = new SlotMachine(s, level, progress);
+        }
 
         if (level.goal) {
             this.createGoalPortal(level.goal);

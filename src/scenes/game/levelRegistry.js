@@ -14,6 +14,8 @@ import { LEVEL_13 } from '../../levels/level13.js';
 import { LEVEL_14 } from '../../levels/level14.js';
 import { LEVEL_15 } from '../../levels/level15.js';
 import { LEVEL_BONUS_1 } from '../../levels/levelBonus1.js';
+import { LEVEL_BONUS_2 } from '../../levels/levelBonus2.js';
+import { LEVEL_BONUS_3 } from '../../levels/levelBonus3.js';
 import {
     normalizeLevelId,
     getFloorOrder,
@@ -39,7 +41,9 @@ const BASE_LEVELS_BY_ID = {
     13: LEVEL_13,
     14: LEVEL_14,
     15: LEVEL_15,
-    bonus_1: LEVEL_BONUS_1
+    bonus_1: LEVEL_BONUS_1,
+    bonus_2: LEVEL_BONUS_2,
+    bonus_3: LEVEL_BONUS_3
 };
 
 export function createLevelsById() {

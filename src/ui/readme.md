@@ -8,5 +8,6 @@ ui/
     ├── GoldRewardFX.js   # Textures FX, particules, vol des pièces et compteur animé
     ├── TimerHUD.js       # Chrono + best time + fondu de proximité joueur
     ├── MuteButton.js     # Bouton mute (respecte le mute prioritaire du SDK)
-    ├── ElevatorPanel.js  # Ascenseur paginé, états, hover et animations
-    └── TouchControls.js  # Pad tactile multi-touch (mobile/tablette uniquement)
+    ├── ElevatorPanel.js     # Ascenseur paginé, états, hover et animations
+    ├── RunSummaryBanner.js  # Panneau récapitulatif persistant en fin de run (temps, record, or)
+    └── TouchControls.js     # Pad tactile multi-touch (mobile/tablette uniquement)

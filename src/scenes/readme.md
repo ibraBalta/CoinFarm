@@ -1,5 +1,6 @@
 ```text
 scenes/
+├── LoadingScene.js              # Écran de chargement initial et préchargement
 ├── GameScene.js                 # Orchestrateur (cycle de vie, boucle update, progression, API publique conservée)
 └── game/
     ├── levelRegistry.js         # Registre LEVELS_BY_ID + liste / position d'entrée

@@ -36,6 +36,7 @@ export class GameScene extends Phaser.Scene {
         this.activeColliders = [];
         this.upgradeBlocks = [];
         this.upgradeBlockByPlatform = new Map();
+        this.slotMachine = null;
         this.clones = [];
         this.progress = new ProgressManager();
         this.runTracker = new RunTracker();
@@ -109,6 +110,7 @@ export class GameScene extends Phaser.Scene {
         this.activeColliders = [];
         this.upgradeBlocks = [];
         this.upgradeBlockByPlatform = new Map();
+        this.slotMachine = null;
         this.clones = [];
         this.goalContainer = null;
         this.recordScreen = null;
@@ -178,6 +180,8 @@ export class GameScene extends Phaser.Scene {
         this.elevatorController.clearTimers();
         this.progress.flushPendingSave(true);
         this.clearWorldFx();
+        this.slotMachine?.destroy();
+        this.slotMachine = null;
         this.hud?.destroy();
         if (this.unsubscribeSettings) {
             this.unsubscribeSettings();
@@ -270,6 +274,7 @@ export class GameScene extends Phaser.Scene {
             const lvl = this.progress.getUpgradeLevel(ub.upgradeId, ub.levelId);
             ub.refreshInfo?.(lvl, this.progress.gold);
         });
+        this.slotMachine?.refreshAffordability?.(this.progress.gold);
         if (this.recordScreen) {
             const lvlId = this.currentLevelId;
             this.recordScreen.updateData?.(
@@ -338,6 +343,8 @@ export class GameScene extends Phaser.Scene {
             this.upgradeBlocks.forEach((ub) => ub.destroy());
             this.upgradeBlocks = [];
             this.upgradeBlockByPlatform.clear();
+            this.slotMachine?.destroy();
+            this.slotMachine = null;
 
             if (this.goalContainer) {
                 this.goalContainer.destroy();
@@ -461,6 +468,8 @@ export class GameScene extends Phaser.Scene {
 
         this.syncClones(true);
         this.respawnPlayer(false);
+        this.slotMachine?.resetVisualState?.();
+        this.hud?.goldHUD?.updateSlotBonusBadge?.(true);
         this.refreshAllUI();
         this.refreshWorldDisplays();
         cgSDK.gameplayStart();
@@ -484,6 +493,8 @@ export class GameScene extends Phaser.Scene {
         this.player.unlockAbility('wallJump', this.progress.hasWallJump);
         this.syncClones(true);
         this.respawnPlayer(false);
+        this.slotMachine?.resetVisualState?.();
+        this.hud?.goldHUD?.updateSlotBonusBadge?.(true);
         this.refreshAllUI();
         this.refreshWorldDisplays();
 
@@ -530,6 +541,8 @@ export class GameScene extends Phaser.Scene {
 
         this.syncClones(true);
         this.respawnPlayer(false);
+        this.slotMachine?.resetVisualState?.();
+        this.hud?.goldHUD?.updateSlotBonusBadge?.(true);
         this.refreshAllUI();
         this.refreshWorldDisplays();
 
@@ -548,6 +561,8 @@ export class GameScene extends Phaser.Scene {
         this.upgradeBlocks.forEach((ub) => ub.destroy());
         this.upgradeBlocks = [];
         this.upgradeBlockByPlatform.clear();
+        this.slotMachine?.destroy();
+        this.slotMachine = null;
 
         if (this.goalContainer) {
             this.goalContainer.destroy();
@@ -586,6 +601,9 @@ export class GameScene extends Phaser.Scene {
     }
 
     handleBlockHitFromBelow(platformData) {
+        if (this.slotMachine?.handleBlockHitFromBelow(platformData)) {
+            return;
+        }
         const ub = this.upgradeBlockByPlatform.get(platformData);
         if (!ub) return;
 
@@ -666,10 +684,12 @@ export class GameScene extends Phaser.Scene {
         let isFirstClear = false;
         let earnedGold = 0;
         let firstClearBonus = 0;
+        let prevBestMs = null;
         const startGold = this.progress.gold;
 
         if (campaign) {
             const completedLevelId = this.currentLevelId;
+            prevBestMs = this.progress.getBestTimeMs(completedLevelId);
             isFirstClear = this.progress.markLevelCompleted(completedLevelId);
 
             const completedStandardCount = this.progress.completedLevels.filter((id) => typeof id === 'number').length;
@@ -694,32 +714,15 @@ export class GameScene extends Phaser.Scene {
 
         if (campaign) {
             this.hud?.playLevelFinishCoins(fxX, fxY, { isFirstClear, startGold });
-
-            if (isFirstClear) {
-                this.spawnCelebrationText(fxX, fxY - 84, '★ FIRST CLEAR! ★', '#fef08a', 2400, 74, {
-                    fontSize: '24px', strokeThickness: 5, pop: true, clampToCamera: true
-                });
-                this.spawnCelebrationText(fxX, fxY - 54, `+${formatGold(firstClearBonus)} BONUS`, '#34d399', 2500, 68, {
-                    fontSize: '22px', strokeThickness: 5, delay: 60, pop: true, clampToCamera: true
-                });
-                const subText = isNewRecord
-                    ? `+${formatGold(earnedGold)} RUN • NEW RECORD!`
-                    : `+${formatGold(earnedGold)} RUN`;
-                this.spawnCelebrationText(fxX, fxY - 28, subText, '#e2e8f0', 2200, 56, {
-                    fontSize: '13px', strokeThickness: 3, delay: 120, clampToCamera: true
-                });
-            } else {
-                if (isNewRecord) {
-                    this.spawnCelebrationText(fxX, fxY - 54, '★ NEW RECORD! ★', '#34d399', 2200, 72, {
-                        fontSize: '19px', pop: true, clampToCamera: true
-                    });
-                }
-                if (earnedGold > 0) {
-                    this.spawnCelebrationText(fxX, fxY - 28, `+${formatGold(earnedGold)}`, '#fef08a', 1250, 48, {
-                        fontSize: '17px', clampToCamera: true
-                    });
-                }
-            }
+            this.hud?.showRunSummary({
+                finalTimeMs,
+                prevBestMs,
+                earnedGold,
+                firstClearBonus,
+                isFirstClear,
+                isNewRecord,
+                slotMultiplier: this.progress.getSlotGoldMultiplier()
+            });
         }
 
         if (isNewRecord || isFirstClear) {
@@ -778,6 +781,8 @@ export class GameScene extends Phaser.Scene {
         if (this.physics.world.isPaused) return;
 
         this.updateClones(clampedDelta);
+        this.slotMachine?.update(clampedDelta);
+        this.hud?.goldHUD?.updateSlotBonusBadge?.();
         if (this.isDead || this.levelCompleted || this.isRidingElevator) return;
 
         this.hud.updateTouchInputState();
