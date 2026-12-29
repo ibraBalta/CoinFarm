@@ -1,4 +1,5 @@
 import { cgSDK } from '../sdk/crazygames.js';
+import { t } from '../config/i18n.js';
 import {
     UPGRADE_DEFINITIONS,
     getUpgradeMaxLevel,
@@ -26,6 +27,103 @@ export const CLONE_GOLD_GLOBAL_IDS = [
     'clone_gold_global_7'
 ];
 
+export const FLOOR_EXTRA_UPGRADES = {
+    2: ['dash_unlock'],
+    3: ['walljump_unlock'],
+    4: ['clone_gold_global_4'],
+    5: ['clone_gold_global_5'],
+    6: ['clone_gold_global_6'],
+    7: ['clone_gold_global_7']
+};
+
+// Temps 3 étoiles (★★★) = Math.ceil(temps_créateur) + 1 seconde
+export const THREE_STAR_SEC_BY_LEVEL = {
+    1: 13,  // ceil(11.68) + 1
+    2: 15,  // ceil(13.49) + 1
+    3: 11,  // ceil(9.31)  + 1
+    4: 20,  // ceil(18.80) + 1
+    5: 17,  // ceil(15.64) + 1
+    6: 17,  // ceil(15.36) + 1
+    7: 25,  // ceil(23.15) + 1
+    8: 21,  // ceil(19.45) + 1
+    9: 23,  // ceil(21.32) + 1
+    10: 19, // ceil(17.47) + 1
+    11: 22, // ceil(20.26) + 1
+    12: 16, // ceil(14.93) + 1
+    13: 15, // ceil(13.78) + 1
+    14: 19, // ceil(17.45) + 1
+    15: 14  // ceil(12.09) + 1
+};
+
+// Pourcentages identiques sur tous les niveaux pour 2★ (+30%) et 1★ (+75%)
+export const TWO_STAR_TIME_RATIO = 1.30;
+export const ONE_STAR_TIME_RATIO = 1.75;
+
+export function getLevelStarTargetsMs(levelId) {
+    const id = normalizeLevelId(levelId);
+    const threeStarSec = THREE_STAR_SEC_BY_LEVEL[id];
+    if (!threeStarSec) return null;
+    const stars3 = threeStarSec * 1000;
+    return {
+        stars3,
+        stars2: Math.round(stars3 * TWO_STAR_TIME_RATIO),
+        stars1: Math.round(stars3 * ONE_STAR_TIME_RATIO)
+    };
+}
+
+export function evaluateStarsForTime(levelId, timeMs) {
+    const targets = getLevelStarTargetsMs(levelId);
+    if (!targets) return null;
+
+    if (timeMs === null || timeMs === undefined || !Number.isFinite(timeMs) || timeMs <= 0) {
+        return {
+            stars: 0,
+            maxStars: 3,
+            targets,
+            nextStars: 1,
+            nextTargetMs: targets.stars1
+        };
+    }
+
+    if (timeMs <= targets.stars3) {
+        return {
+            stars: 3,
+            maxStars: 3,
+            targets,
+            nextStars: null,
+            nextTargetMs: null
+        };
+    }
+    if (timeMs <= targets.stars2) {
+        return {
+            stars: 2,
+            maxStars: 3,
+            targets,
+            nextStars: 3,
+            nextTargetMs: targets.stars3
+        };
+    }
+    if (timeMs <= targets.stars1) {
+        return {
+            stars: 1,
+            maxStars: 3,
+            targets,
+            nextStars: 2,
+            nextTargetMs: targets.stars2
+        };
+    }
+    return {
+        stars: 0,
+        maxStars: 3,
+        targets,
+        nextStars: 1,
+        nextTargetMs: targets.stars1
+    };
+}
+
+// Alias rétrocompatible
+export const evaluateMedalForTime = evaluateStarsForTime;
+
 export function getBonusLevelId(bonusIndex) {
     return `bonus_${bonusIndex}`;
 }
@@ -42,10 +140,26 @@ export function isBonusLevel(levelId) {
     return getBonusIndex(levelId) !== null;
 }
 
+export const VIP_TIERS = [
+    { level: 0, cost: 0, goldMult: 1, plinkoCdMs: 600_000, slotCdMs: 300_000 },
+    { level: 1, cost: 100_000_000, goldMult: 2, plinkoCdMs: 560_000, slotCdMs: 285_000 },
+    { level: 2, cost: 400_000_000, goldMult: 4, plinkoCdMs: 525_000, slotCdMs: 270_000 },
+    { level: 3, cost: 1_800_000_000, goldMult: 7, plinkoCdMs: 490_000, slotCdMs: 255_000 },
+    { level: 4, cost: 8_000_000_000, goldMult: 12, plinkoCdMs: 455_000, slotCdMs: 240_000 },
+    { level: 5, cost: 35_000_000_000, goldMult: 20, plinkoCdMs: 420_000, slotCdMs: 225_000 },
+    { level: 6, cost: 160_000_000_000, goldMult: 35, plinkoCdMs: 390_000, slotCdMs: 215_000 },
+    { level: 7, cost: 800_000_000_000, goldMult: 65, plinkoCdMs: 360_000, slotCdMs: 205_000 },
+    { level: 8, cost: 4_000_000_000_000, goldMult: 115, plinkoCdMs: 340_000, slotCdMs: 195_000 },
+    { level: 9, cost: 20_000_000_000_000, goldMult: 190, plinkoCdMs: 320_000, slotCdMs: 187_000 },
+    { level: 10, cost: 100_000_000_000_000, goldMult: 300, plinkoCdMs: 300_000, slotCdMs: 180_000 }
+];
+export const VIP_MAX_LEVEL = VIP_TIERS.length - 1;
+
 export function getBonusUnlockLevel(levelId) {
     const idx = getBonusIndex(levelId);
     if (idx === null) return null;
-    return idx * LEVELS_PER_PAGE;
+    // Bonus 1 unlocked from start (0), Bonus 2 at lvl 6 (req 5), Bonus 3 at lvl 11 (req 10)
+    return (idx - 1) * LEVELS_PER_PAGE;
 }
 
 export function normalizeLevelId(levelId) {
@@ -62,10 +176,10 @@ export function getFloorOrder(levelId) {
     const id = normalizeLevelId(levelId);
     const bonusIndex = getBonusIndex(id);
     if (bonusIndex !== null) {
-        return bonusIndex * (LEVELS_PER_PAGE + 1);
+        return (bonusIndex - 1) * (LEVELS_PER_PAGE + 1) + 1;
     }
     if (typeof id === 'number' && id >= 1) {
-        return id + Math.floor((id - 1) / LEVELS_PER_PAGE);
+        return id + Math.floor((id - 1) / LEVELS_PER_PAGE) + 1;
     }
     return 1;
 }
@@ -91,37 +205,38 @@ export function getPageFloors(pageIndex) {
     const safePage = Math.max(0, Math.min(pageIndex, totalPages - 1));
     const start = safePage * LEVELS_PER_PAGE + 1;
     const end = Math.min(MAX_AVAILABLE_LEVEL, start + LEVELS_PER_PAGE - 1);
-    const floors = [getBonusLevelId(safePage + 1)];
+    const floors = [];
     for (let id = end; id >= start; id--) {
         floors.push(id);
     }
+    floors.push(getBonusLevelId(safePage + 1));
     return floors;
 }
 
 export function formatFloorLabel(levelId) {
     const bonusIndex = getBonusIndex(levelId);
     if (bonusIndex !== null) {
-        return `BONUS ${bonusIndex}`;
+        return t('bonus', { n: bonusIndex });
     }
-    return `FLOOR ${levelId}`;
+    return t('floor', { n: levelId });
 }
 
 export function formatFloorShortLabel(levelId) {
     const bonusIndex = getBonusIndex(levelId);
     if (bonusIndex !== null) {
-        return `BONUS ${bonusIndex}`;
+        return t('bonus', { n: bonusIndex });
     }
-    return `FL.${levelId}`;
+    return t('floorShort', { n: levelId });
 }
 
 export const ALL_LEVEL_IDS = [];
 for (let page = 0; page < BONUS_COUNT; page++) {
     const start = page * LEVELS_PER_PAGE + 1;
     const end = Math.min(MAX_AVAILABLE_LEVEL, start + LEVELS_PER_PAGE - 1);
+    ALL_LEVEL_IDS.push(getBonusLevelId(page + 1));
     for (let id = start; id <= end; id++) {
         ALL_LEVEL_IDS.push(id);
     }
-    ALL_LEVEL_IDS.push(getBonusLevelId(page + 1));
 }
 
 export function getAdjacentLevelId(currentLevelId, direction, levelsById = null) {
@@ -295,6 +410,16 @@ export class ProgressManager {
         this.slotBonusAdd = 0;
         this.slotBonusExpiresAt = 0;
         this.slotCooldownExpiresAt = 0;
+        this.plinkoBetIndex = 0;
+        this.plinkoMultiplier = 0;
+        this.plinkoExpiresAt = 0;
+        this.plinkoCooldownExpiresAt = 0;
+        this.vipLevel = 0;
+        this.lastSavedEpochMs = 0;
+        this._pendingOfflineEarnings = null;
+        this.celebratedMaxFloors = new Set();
+        this.tutoFloor1ElevatorDone = false;
+        this.tutoBonus1GuidedDone = false;
 
         this.levelStates = {};
         for (let i = 0; i < ALL_LEVEL_IDS.length; i++) {
@@ -395,10 +520,84 @@ export class ProgressManager {
         this.slotCooldownExpiresAt = 0;
     }
 
+    getPlinkoRemainingMs(now = Date.now()) {
+        if (!this.plinkoMultiplier || !this.plinkoExpiresAt) return 0;
+        return Math.max(0, this.plinkoExpiresAt - now);
+    }
+
+    getPlinkoCooldownRemainingMs(now = Date.now()) {
+        if (!this.plinkoCooldownExpiresAt) return 0;
+        return Math.max(0, this.plinkoCooldownExpiresAt - now);
+    }
+
+    isPlinkoActive(now = Date.now()) {
+        return this.plinkoMultiplier > 1 && this.getPlinkoRemainingMs(now) > 0;
+    }
+
+    getPlinkoMultiplier(now = Date.now()) {
+        if (!this.isPlinkoActive(now)) return 1;
+        return Math.max(10, Math.min(500, Math.round(this.plinkoMultiplier)));
+    }
+
+    setPlinkoBetIndex(idx) {
+        const next = Math.max(0, Math.min(4, Math.floor(Number(idx) || 0)));
+        this.plinkoBetIndex = next;
+        this.save(false, 1, true);
+    }
+
+    activatePlinkoBonus(multiplier, durationMs = 300000, cooldownMs = 600000) {
+        const now = Date.now();
+        this.plinkoMultiplier = Math.max(10, Math.min(500, Math.round(Number(multiplier) || 10)));
+        this.plinkoExpiresAt = now + durationMs;
+        this.plinkoCooldownExpiresAt = now + cooldownMs;
+        this.save(false, 1, true);
+    }
+
+    resetPlinkoState() {
+        this.plinkoBetIndex = 0;
+        this.plinkoMultiplier = 0;
+        this.plinkoExpiresAt = 0;
+        this.plinkoCooldownExpiresAt = 0;
+    }
+
+    getVipGoldMultiplier() {
+        const lv = Math.max(0, Math.min(VIP_MAX_LEVEL, Math.floor(this.vipLevel || 0)));
+        return VIP_TIERS[lv]?.goldMult || 1;
+    }
+
+    getPlinkoCooldownMs() {
+        const lv = Math.max(0, Math.min(VIP_MAX_LEVEL, Math.floor(this.vipLevel || 0)));
+        return VIP_TIERS[lv]?.plinkoCdMs ?? 600_000;
+    }
+
+    getSlotCooldownMs() {
+        const lv = Math.max(0, Math.min(VIP_MAX_LEVEL, Math.floor(this.vipLevel || 0)));
+        return VIP_TIERS[lv]?.slotCdMs ?? 300_000;
+    }
+
+    upgradeVip(cost, nextLevel) {
+        this.gold = Math.max(0, Math.round((this.gold - cost) * 1000) / 1000);
+        this.vipLevel = Math.max(0, Math.min(VIP_MAX_LEVEL, Math.floor(Number(nextLevel) || 0)));
+        this.save(false, 1, true);
+    }
+
+    resetVipState() {
+        this.vipLevel = 0;
+    }
+
     getGoldPerRun(levelId = 1) {
         const id = normalizeLevelId(levelId);
         const lv = this.getUpgradeLevel('gold_per_run', id);
-        return Math.round(getGoldPerRunValue(lv, id) * this.getSlotGoldMultiplier() * 100) / 100;
+        return Math.round(
+            getGoldPerRunValue(lv, id)
+            * this.getSlotGoldMultiplier()
+            * this.getVipGoldMultiplier()
+            * 100
+        ) / 100;
+    }
+
+    getPlayerRunGold(levelId = 1, now = Date.now()) {
+        return Math.round(this.getGoldPerRun(levelId) * this.getPlinkoMultiplier(now) * 100) / 100;
     }
 
     getCloneCount(levelId = 1) {
@@ -437,6 +636,88 @@ export class ProgressManager {
 
     getBestTimeMs(levelId = 1) {
         return this.ensureLevelState(levelId).bestTimeMs;
+    }
+
+    getLevelStars(levelId = 1) {
+        return evaluateStarsForTime(levelId, this.getBestTimeMs(levelId));
+    }
+
+    getLevelMedal(levelId = 1) {
+        return this.getLevelStars(levelId);
+    }
+
+    hasCompletedAnyRun() {
+        return Array.isArray(this.completedLevels) && this.completedLevels.length > 0;
+    }
+
+    shouldGuideToElevatorFromFloor1(currentLevelId) {
+        return normalizeLevelId(currentLevelId) === 1
+            && !this.tutoFloor1ElevatorDone
+            && this.isFloorMaxed(1);
+    }
+
+    markFloor1ElevatorGuided() {
+        if (this.tutoFloor1ElevatorDone) return;
+        this.tutoFloor1ElevatorDone = true;
+        this.save(false, 1, true);
+    }
+
+    shouldGuideToBonus1(currentLevelId = null) {
+        if (this.tutoBonus1GuidedDone) return false;
+        if (!this.isFloorMaxed(4)) return false;
+        if (currentLevelId !== null && normalizeLevelId(currentLevelId) === 'bonus_1') {
+            return false;
+        }
+        return true;
+    }
+
+    markBonus1GuidedDone() {
+        if (this.tutoBonus1GuidedDone) return;
+        this.tutoBonus1GuidedDone = true;
+        this.save(false, 1, true);
+    }
+
+    isFloorMaxed(levelId = 1, extraUpgradeIds = null) {
+        const id = normalizeLevelId(levelId);
+        if (isBonusLevel(id)) {
+            if (id === 'bonus_3') {
+                return (this.vipLevel || 0) >= VIP_MAX_LEVEL;
+            }
+            return false;
+        }
+        if (typeof id !== 'number' || id < 1 || id > MAX_AVAILABLE_LEVEL) {
+            return false;
+        }
+
+        const requiredIds = new Set([
+            'gold_per_run',
+            'clone_count',
+            'clone_gold',
+            ...(FLOOR_EXTRA_UPGRADES[id] || []),
+            ...(Array.isArray(extraUpgradeIds) ? extraUpgradeIds : [])
+        ]);
+
+        for (const uId of requiredIds) {
+            if (!UPGRADE_DEFINITIONS[uId]) continue;
+            const maxLv = getUpgradeMaxLevel(uId, id);
+            if (!Number.isFinite(maxLv) || maxLv <= 0) return false;
+            if (this.getUpgradeLevel(uId, id) < maxLv) return false;
+        }
+        return true;
+    }
+
+    checkAndMarkFloorNewlyMaxed(levelId = 1, extraUpgradeIds = null) {
+        const id = normalizeLevelId(levelId);
+        if (this.celebratedMaxFloors.has(id)) return false;
+        if (!this.isFloorMaxed(id, extraUpgradeIds)) return false;
+        this.celebratedMaxFloors.add(id);
+        return true;
+    }
+
+    consumeOfflineEarnings() {
+        const data = this._pendingOfflineEarnings;
+        this._pendingOfflineEarnings = null;
+        return data;
     }
 
     getBestRunRecording(levelId = 1) {
@@ -488,6 +769,10 @@ export class ProgressManager {
             }
         });
 
+        if (id === 'bonus_3') {
+            this.vipLevel = VIP_MAX_LEVEL;
+        }
+
         this.save(false, 1, true);
     }
 
@@ -517,6 +802,7 @@ export class ProgressManager {
             });
         }
 
+        this.vipLevel = VIP_MAX_LEVEL;
         this.unlockedLevel = MAX_AVAILABLE_LEVEL;
         for (let id = 1; id <= MAX_AVAILABLE_LEVEL; id++) {
             if (!this.completedLevels.includes(id)) {
@@ -688,6 +974,30 @@ export class ProgressManager {
                 if (Number.isFinite(parsed.slotCooldownExpiresAt) && parsed.slotCooldownExpiresAt > 0) {
                     this.slotCooldownExpiresAt = parsed.slotCooldownExpiresAt;
                 }
+                if (Number.isFinite(parsed.plinkoBetIndex)) {
+                    this.plinkoBetIndex = Math.max(0, Math.min(4, Math.floor(parsed.plinkoBetIndex)));
+                }
+                if (Number.isFinite(parsed.plinkoMultiplier) && parsed.plinkoMultiplier >= 0) {
+                    this.plinkoMultiplier = Math.round(parsed.plinkoMultiplier);
+                }
+                if (Number.isFinite(parsed.plinkoExpiresAt) && parsed.plinkoExpiresAt > 0) {
+                    this.plinkoExpiresAt = parsed.plinkoExpiresAt;
+                }
+                if (Number.isFinite(parsed.plinkoCooldownExpiresAt) && parsed.plinkoCooldownExpiresAt > 0) {
+                    this.plinkoCooldownExpiresAt = parsed.plinkoCooldownExpiresAt;
+                }
+                if (Number.isFinite(parsed.vipLevel) && parsed.vipLevel >= 0) {
+                    this.vipLevel = Math.max(0, Math.min(VIP_MAX_LEVEL, Math.floor(parsed.vipLevel)));
+                }
+                if (Number.isFinite(parsed.lastSavedEpochMs) && parsed.lastSavedEpochMs > 0) {
+                    this.lastSavedEpochMs = parsed.lastSavedEpochMs;
+                }
+                if (typeof parsed.tutoFloor1ElevatorDone === 'boolean') {
+                    this.tutoFloor1ElevatorDone = parsed.tutoFloor1ElevatorDone;
+                }
+                if (typeof parsed.tutoBonus1GuidedDone === 'boolean') {
+                    this.tutoBonus1GuidedDone = parsed.tutoBonus1GuidedDone;
+                }
                 if (Array.isArray(parsed.completedLevels)) {
                     this.completedLevels = [
                         ...new Set(parsed.completedLevels.filter(isValidCompletedLevelId))
@@ -767,6 +1077,39 @@ export class ProgressManager {
                     }
                 } catch (err) {
                     console.warn(`[ProgressManager] Replay lvl ${id} corrupted, skipped:`, err);
+                }
+            }
+
+            // Pour les sauvegardes existantes déjà avancées, ne pas rejouer le tuto Floor 1
+            if (typeof rawProgress === 'string' && !rawProgress.includes('"tutoFloor1ElevatorDone"')) {
+                if (this.unlockedLevel > 2 || this.completedLevels.includes(2)) {
+                    this.tutoFloor1ElevatorDone = true;
+                }
+            }
+
+            // Marque les étages déjà maxés dans la sauvegarde pour ne célébrer que les nouveaux max
+            for (let i = 0; i < ALL_LEVEL_IDS.length; i++) {
+                const id = ALL_LEVEL_IDS[i];
+                if (this.isFloorMaxed(id)) {
+                    this.celebratedMaxFloors.add(id);
+                }
+            }
+
+            // Calcul des gains hors-ligne des clones (entre 2 min et 2 h d'absence, rendement passif 50%)
+            if (this.lastSavedEpochMs > 0) {
+                const awayMs = Date.now() - this.lastSavedEpochMs;
+                if (awayMs >= 120000) {
+                    const cappedSec = Math.min(7200, Math.floor(awayMs / 1000));
+                    const ratePerSec = this.getTotalGoldPerSecond();
+                    const offlineGold = Math.round(ratePerSec * cappedSec * 0.5 * 10) / 10;
+                    if (offlineGold >= 1) {
+                        this.gold = Math.round((this.gold + offlineGold) * 1000) / 1000;
+                        this._pendingOfflineEarnings = {
+                            gold: offlineGold,
+                            awaySeconds: cappedSec
+                        };
+                        this.save(false, 1, true);
+                    }
                 }
             }
             return;
@@ -853,6 +1196,14 @@ export class ProgressManager {
                     slotBonusAdd: this.slotBonusAdd,
                     slotBonusExpiresAt: this.slotBonusExpiresAt,
                     slotCooldownExpiresAt: this.slotCooldownExpiresAt,
+                    plinkoBetIndex: this.plinkoBetIndex,
+                    plinkoMultiplier: this.plinkoMultiplier,
+                    plinkoExpiresAt: this.plinkoExpiresAt,
+                    plinkoCooldownExpiresAt: this.plinkoCooldownExpiresAt,
+                    vipLevel: this.vipLevel,
+                    lastSavedEpochMs: Date.now(),
+                    tutoFloor1ElevatorDone: this.tutoFloor1ElevatorDone,
+                    tutoBonus1GuidedDone: this.tutoBonus1GuidedDone,
                     unlockedLevel: this.unlockedLevel,
                     completedLevels: this.completedLevels,
                     globalUpgrades: { ...this.globalUpgrades },
@@ -904,6 +1255,7 @@ export class ProgressManager {
         this.gold = 0;
         this._hasPendingSave = false;
         this.resetSlotMachineState();
+        this.resetPlinkoState();
 
         this.completedLevels = this.completedLevels.filter((lvl) => {
             if (isBonusLevel(lvl)) {
@@ -927,9 +1279,16 @@ export class ProgressManager {
             if (shouldReset) {
                 this.levelStates[id] = createEmptyLevelState();
                 delete this.cloneTimersByLevel[id];
+                this.celebratedMaxFloors.delete(id);
+                if (id === 1) this.tutoFloor1ElevatorDone = false;
+                if (id === 4 || id === 'bonus_1') this.tutoBonus1GuidedDone = false;
                 cgSDK.removeDataItem(`${REPLAY_STORAGE_PREFIX}${id}`);
                 if (id === 'bonus_1') {
+                    this.resetPlinkoState();
+                } else if (id === 'bonus_2') {
                     this.resetSlotMachineState();
+                } else if (id === 'bonus_3') {
+                    this.resetVipState();
                 }
             }
         }
@@ -954,9 +1313,16 @@ export class ProgressManager {
 
         this.levelStates[id] = createEmptyLevelState();
         delete this.cloneTimersByLevel[id];
+        this.celebratedMaxFloors.delete(id);
+        if (id === 1) this.tutoFloor1ElevatorDone = false;
+        if (id === 4 || id === 'bonus_1') this.tutoBonus1GuidedDone = false;
         cgSDK.removeDataItem(`${REPLAY_STORAGE_PREFIX}${id}`);
-        if (isBonusLevel(id)) {
+        if (id === 'bonus_1') {
+            this.resetPlinkoState();
+        } else if (id === 'bonus_2') {
             this.resetSlotMachineState();
+        } else if (id === 'bonus_3') {
+            this.resetVipState();
         }
 
         this.completedLevels = this.completedLevels.filter((lvl) => lvl !== id);
@@ -991,9 +1357,16 @@ export class ProgressManager {
         idsToReset.forEach((id) => {
             this.levelStates[id] = createEmptyLevelState();
             delete this.cloneTimersByLevel[id];
+            this.celebratedMaxFloors.delete(id);
+            if (id === 1) this.tutoFloor1ElevatorDone = false;
+            if (id === 4 || id === 'bonus_1') this.tutoBonus1GuidedDone = false;
             cgSDK.removeDataItem(`${REPLAY_STORAGE_PREFIX}${id}`);
             if (id === 'bonus_1') {
+                this.resetPlinkoState();
+            } else if (id === 'bonus_2') {
                 this.resetSlotMachineState();
+            } else if (id === 'bonus_3') {
+                this.resetVipState();
             }
         });
 
@@ -1073,7 +1446,8 @@ export class ProgressManager {
         const id = normalizeLevelId(levelId);
         if (isBonusLevel(id)) {
             const requiredLevel = getBonusUnlockLevel(id);
-            if (!requiredLevel || requiredLevel > MAX_AVAILABLE_LEVEL) return false;
+            if (requiredLevel === null || requiredLevel > MAX_AVAILABLE_LEVEL) return false;
+            if (requiredLevel <= 0) return true;
             return this.completedLevels.includes(requiredLevel);
         }
         if (typeof id !== 'number') return false;

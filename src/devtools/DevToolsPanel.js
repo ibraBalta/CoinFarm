@@ -265,6 +265,18 @@ export class DevToolsPanel {
             this.releaseFocus();
         });
 
+        this.resetKeep10Btn = makeBtn('🧹 Reset > Lvl 10', '#92400e', '#fde68a', '#f59e0b');
+        this.resetKeep10Btn.title = 'Reset gold and levels 11+ (keep levels 1-10 and skills)';
+        this.resetKeep10Btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.setDropdownOpen(false);
+            if (this.scene.resetAfterLevel10) {
+                this.scene.resetAfterLevel10();
+            }
+            this.syncActiveLevel();
+            this.releaseFocus();
+        });
+
         this.resetThisLevelBtn = makeBtn('↺ Reset This Level', '#881337', '#fecdd3', '#f43f5e');
         this.resetThisLevelBtn.title = 'Reset upgrades, record, replay and completion for the current level (keeps gold)';
         this.resetThisLevelBtn.addEventListener('click', (e) => {
@@ -365,6 +377,7 @@ export class DevToolsPanel {
         this.controlsWrapper.appendChild(this.maxAllLevelsBtn);
         this.controlsWrapper.appendChild(this.resetBtn);
         this.controlsWrapper.appendChild(this.resetKeep5Btn);
+        this.controlsWrapper.appendChild(this.resetKeep10Btn);
         this.controlsWrapper.appendChild(this.resetThisLevelBtn);
         this.controlsWrapper.appendChild(this.resetNextLevelsBtn);
         this.controlsWrapper.appendChild(this.zeroGoldBtn);

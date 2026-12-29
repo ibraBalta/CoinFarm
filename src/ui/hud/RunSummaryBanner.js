@@ -1,3 +1,5 @@
+import { t } from '../../config/i18n.js';
+import { drawVectorStar } from '../RecordScreen.js';
 import {
     UI_FONT,
     MONO_FONT,
@@ -25,32 +27,53 @@ export class RunSummaryBanner {
         firstClearBonus = 0,
         isFirstClear = false,
         isNewRecord = false,
-        slotMultiplier = 1
+        starsInfo = null,
+        isNewStar = false,
+        slotMultiplier = 1,
+        plinkoMultiplier = 1
     }) {
         this.clear();
         const s = this.scene;
         const cx = Math.round(s.scale.width * 0.5);
-        const cy = 66 + (this._safeInsets?.top || 0);
+        const cy = 68 + (this._safeInsets?.top || 0);
 
         const container = s.add.container(cx, cy).setScrollFactor(0).setDepth(65);
         this._container = container;
 
         let borderColor = 0xf59e0b;
-        let headerLabel = 'RUN COMPLETE';
+        let headerLabel = t('runComplete');
         let headerColor = '#fde68a';
         if (isFirstClear) {
             borderColor = 0xfbbf24;
-            headerLabel = '★ FIRST CLEAR! ★';
+            headerLabel = t('firstClear');
+            headerColor = '#fef08a';
+        } else if (isNewStar && starsInfo?.stars > 0) {
+            borderColor = 0xfbbf24;
+            headerLabel = starsInfo.stars === 1
+                ? t('starsNewOne')
+                : t('starsNewMany', { n: starsInfo.stars });
             headerColor = '#fef08a';
         } else if (isNewRecord) {
             borderColor = 0x34d399;
-            headerLabel = '★ NEW RECORD! ★';
+            headerLabel = t('newRecord');
             headerColor = '#34d399';
+        } else if (plinkoMultiplier >= 250) {
+            borderColor = 0x38bdf8;
+            headerLabel = t('rushJackpot', { mult: plinkoMultiplier });
+            headerColor = '#7dd3fc';
+        } else if (plinkoMultiplier >= 100) {
+            borderColor = 0x38bdf8;
+            headerLabel = t('rushBig', { mult: plinkoMultiplier });
+            headerColor = '#7dd3fc';
+        } else if (plinkoMultiplier > 1) {
+            borderColor = 0x38bdf8;
+            headerLabel = t('rushActive', { mult: plinkoMultiplier });
+            headerColor = '#7dd3fc';
         }
 
         const headerText = s.add.text(0, -24, headerLabel, {
             fontFamily: UI_FONT,
-            fontSize: isFirstClear || isNewRecord ? '15px' : '12px',
+            fontSize: (isFirstClear || isNewRecord || isNewStar) ? '15px' : '12px',
             fontStyle: 'bold',
             color: headerColor,
             padding: TEXT_PAD,
@@ -58,7 +81,7 @@ export class RunSummaryBanner {
             resolution: this._textResolution
         }).setOrigin(0.5);
 
-        // Time line (+ delta if new record and had previous best)
+        // Time line (+ delta if new record and had previous best, + 3 vector stars)
         let timeStr = formatRunTime(finalTimeMs);
         if (isNewRecord && prevBestMs !== null && Number.isFinite(prevBestMs) && prevBestMs > finalTimeMs) {
             const diffSec = ((prevBestMs - finalTimeMs) / 1000).toFixed(2);
@@ -66,7 +89,7 @@ export class RunSummaryBanner {
         }
         const timeText = s.add.text(0, 0, timeStr, {
             fontFamily: MONO_FONT,
-            fontSize: '18px',
+            fontSize: '17px',
             fontStyle: 'bold',
             color: isNewRecord ? '#6ee7b7' : '#f8fafc',
             padding: TEXT_PAD,
@@ -74,15 +97,31 @@ export class RunSummaryBanner {
             resolution: this._textResolution
         }).setOrigin(0.5);
 
+        const starsGraphics = s.add.graphics();
+        let timeRowWidth = timeText.width;
+        if (starsInfo) {
+            const starsBlockW = 46;
+            const gap = 10;
+            timeRowWidth = timeText.width + gap + starsBlockW;
+            timeText.setX(Math.round(-(gap + starsBlockW) * 0.5));
+            const firstStarX = Math.round(timeText.x + timeText.width * 0.5 + gap + 7);
+            for (let i = 0; i < 3; i++) {
+                drawVectorStar(starsGraphics, firstStarX + i * 16, 0, 5.8, i < starsInfo.stars);
+            }
+        }
+
         // Gold line
         const totalGold = earnedGold + firstClearBonus;
-        let goldStr = `+${formatGold(totalGold)} GOLD`;
+        let goldStr = t('goldEarned', { gold: formatGold(totalGold) });
         if (isFirstClear && firstClearBonus > 0) {
-            goldStr = `+${formatGold(earnedGold)}  (+${formatGold(firstClearBonus)} BONUS)`;
+            goldStr = `+${formatGold(earnedGold)}  ${t('bonusEarned', { bonus: formatGold(firstClearBonus) })}`;
         }
         if (slotMultiplier > 1) {
             const pct = Math.round((slotMultiplier - 1) * 100);
             goldStr += `  •  +${pct}%`;
+        }
+        if (plinkoMultiplier > 1) {
+            goldStr += `  •  ×${plinkoMultiplier}`;
         }
         const goldText = s.add.text(0, 24, goldStr, {
             fontFamily: UI_FONT,
@@ -96,7 +135,7 @@ export class RunSummaryBanner {
 
         this._texts = [headerText, timeText, goldText];
 
-        const contentW = Math.max(headerText.width, timeText.width, goldText.width);
+        const contentW = Math.max(headerText.width, timeRowWidth, goldText.width);
         const cardW = Math.max(220, Math.ceil(contentW + 44));
         const cardH = 82;
 
@@ -105,7 +144,7 @@ export class RunSummaryBanner {
         bg.fillStyle(0x0a101d, 0.94).fillRoundedRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH, 14);
         bg.lineStyle(2, borderColor, 0.95).strokeRoundedRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH, 14);
 
-        container.add([bg, headerText, timeText, goldText]);
+        container.add([bg, headerText, timeText, starsGraphics, goldText]);
         container.setScale(0.7);
         container.setAlpha(0);
 

@@ -1,4 +1,7 @@
-import { getTextResolution, getSafeAreaInsets } from './uiTheme.js';
+import { UI_FONT, TEXT_PAD, CRISP_SHADOW, applyTextResolution, getTextResolution, getSafeAreaInsets } from './uiTheme.js';
+import { t } from '../config/i18n.js';
+import { formatFloorLabel } from '../managers/ProgressManager.js';
+import { soundFX } from '../audio/SoundFX.js';
 import { GoldHUD } from './hud/GoldHUD.js';
 import { GoldRewardFX } from './hud/GoldRewardFX.js';
 import { TimerHUD } from './hud/TimerHUD.js';
@@ -6,6 +9,7 @@ import { MuteButton } from './hud/MuteButton.js';
 import { TouchControls } from './hud/TouchControls.js';
 import { ElevatorPanel } from './hud/ElevatorPanel.js';
 import { RunSummaryBanner } from './hud/RunSummaryBanner.js';
+import { OfflineEarningsBanner } from './hud/OfflineEarningsBanner.js';
 
 export class GameHUD {
     constructor(scene, progress) {
@@ -14,12 +18,22 @@ export class GameHUD {
         this._textResolution = getTextResolution(scene);
         const safeInsets = getSafeAreaInsets(scene);
 
+        this._safeInsets = safeInsets;
+        this._guideContainer = null;
+        this._guideBg = null;
+        this._guideText = null;
+        this._lastGuideKey = '';
+        this._unlockTimer = null;
+        this._unlockBanner = null;
+        this._unlockTexts = [];
+
         this.goldHUD = new GoldHUD(scene, progress, this._textResolution, safeInsets);
         this.goldRewardFX = new GoldRewardFX(scene, progress, this.goldHUD);
         this.timerHUD = new TimerHUD(scene, this._textResolution, safeInsets);
         this.muteButton = new MuteButton(scene, progress, safeInsets);
         this.touchControlsWidget = new TouchControls(scene, progress, this._textResolution, safeInsets);
         this.runSummaryBanner = new RunSummaryBanner(scene, this._textResolution, safeInsets);
+        this.offlineEarningsBanner = new OfflineEarningsBanner(scene, this._textResolution, safeInsets);
         this.elevatorPanel = new ElevatorPanel(scene, progress, this._textResolution, {
             hasTouchControls: this.touchControlsWidget.isEnabled,
             safeInsets,
@@ -63,9 +77,188 @@ export class GameHUD {
         this.runSummaryBanner?.show(summaryData);
     }
 
+    showOfflineEarnings(offlineData) {
+        this.offlineEarningsBanner?.show(offlineData);
+    }
+
+    scheduleFloorUnlockedAnnouncement(nextFloorId, bonusId = null, delayMs = 1150) {
+        this._clearUnlockAnnouncement();
+        this._unlockTimer = this.scene.time.delayedCall(delayMs, () => {
+            this._unlockTimer = null;
+            this._showFloorUnlockedAnnouncement(nextFloorId, bonusId);
+        });
+    }
+
+    _showFloorUnlockedAnnouncement(nextFloorId, bonusId = null) {
+        const s = this.scene;
+        if (!s || s.inLevel || s.isRidingElevator || this.elevatorPanel?.visible) return;
+
+        const cx = Math.round(s.scale.width * 0.5);
+        const cy = Math.round(s.scale.height * 0.44);
+        const container = s.add.container(cx, cy).setScrollFactor(0).setDepth(67);
+        this._unlockBanner = container;
+
+        const titleStr = t('floorUnlockedTitle', { floor: formatFloorLabel(nextFloorId) });
+        const subStr = bonusId
+            ? t('floorAndBonusUnlockedSub', { bonus: formatFloorLabel(bonusId) })
+            : t('floorUnlockedSub');
+
+        const titleTxt = s.add.text(0, -13, titleStr, {
+            fontFamily: UI_FONT,
+            fontSize: '23px',
+            fontStyle: 'bold',
+            color: '#fef08a',
+            stroke: '#090d1a',
+            strokeThickness: 5,
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
+            resolution: this._textResolution
+        }).setOrigin(0.5);
+
+        const subTxt = s.add.text(0, 16, subStr, {
+            fontFamily: UI_FONT,
+            fontSize: '12px',
+            fontStyle: 'bold',
+            color: bonusId ? '#f0abfc' : '#6ee7b7',
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
+            resolution: this._textResolution
+        }).setOrigin(0.5);
+
+        this._unlockTexts = [titleTxt, subTxt];
+
+        const cardW = Math.max(296, Math.ceil(Math.max(titleTxt.width, subTxt.width) + 56));
+        const cardH = 76;
+        const bg = s.add.graphics();
+        bg.fillStyle(0x020617, 0.78).fillRoundedRect(-cardW * 0.5 + 3, -cardH * 0.5 + 5, cardW, cardH, 16);
+        bg.fillStyle(0x0f172a, 0.96).fillRoundedRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH, 15);
+        bg.lineStyle(2.5, bonusId ? 0xe879f9 : 0x34d399, 0.96).strokeRoundedRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH, 15);
+        bg.lineStyle(1, 0xfbbf24, 0.45).strokeRoundedRect(-cardW * 0.5 + 4, -cardH * 0.5 + 4, cardW - 8, cardH - 8, 12);
+
+        container.add([bg, titleTxt, subTxt]);
+        container.setScale(0.65).setAlpha(0);
+
+        soundFX.playElevatorArrive();
+
+        s.tweens.add({
+            targets: container,
+            scaleX: 1,
+            scaleY: 1,
+            alpha: 1,
+            duration: 260,
+            ease: 'Back.easeOut'
+        });
+
+        this._unlockTimer = s.time.delayedCall(2550, () => {
+            this._unlockTimer = null;
+            if (!container.active) return;
+            s.tweens.add({
+                targets: container,
+                y: cy - 22,
+                alpha: 0,
+                duration: 320,
+                ease: 'Cubic.easeIn',
+                onComplete: () => {
+                    if (this._unlockBanner === container) {
+                        this._unlockBanner = null;
+                        this._unlockTexts = [];
+                    }
+                    if (container.active) container.destroy();
+                }
+            });
+        });
+    }
+
+    _clearUnlockAnnouncement() {
+        if (this._unlockTimer) {
+            this._unlockTimer.remove(false);
+            this._unlockTimer = null;
+        }
+        if (this._unlockBanner) {
+            this.scene.tweens?.killTweensOf(this._unlockBanner);
+            if (this._unlockBanner.active) this._unlockBanner.destroy();
+            this._unlockBanner = null;
+        }
+        this._unlockTexts = [];
+    }
+
+    _ensureGuideArrow() {
+        if (this._guideContainer) return;
+        const s = this.scene;
+        this._guideContainer = s.add.container(0, 0).setScrollFactor(0).setDepth(58).setVisible(false);
+        this._guideBg = s.add.graphics();
+        this._guideText = s.add.text(0, 0, '', {
+            fontFamily: UI_FONT,
+            fontSize: '14px',
+            fontStyle: 'bold',
+            color: '#fef08a',
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
+            resolution: this._textResolution
+        }).setOrigin(0.5);
+        this._guideContainer.add([this._guideBg, this._guideText]);
+    }
+
+    _updateTutorialGuideArrow(canShow) {
+        const levelId = this.scene.currentLevelData?.id || 1;
+        const guideBonus1 = canShow && Boolean(this.progress.shouldGuideToBonus1?.(levelId));
+        const guideElev1 = canShow && !guideBonus1 && Boolean(this.progress.shouldGuideToElevatorFromFloor1?.(levelId));
+
+        if (!guideBonus1 && !guideElev1) {
+            if (this._guideContainer?.visible) {
+                this._guideContainer.setVisible(false);
+            }
+            return;
+        }
+
+        this._ensureGuideArrow();
+        const s = this.scene;
+        const cam = s.cameras?.main;
+        const elev = s.currentLevelData?.hub?.elevatorZone;
+        const elevScreenX = (elev && cam) ? (elev.x - cam.scrollX) : 120;
+        const elevTopScreenY = (elev && cam) ? ((elev.y - elev.height - 34) - cam.scrollY) : 250;
+        const offLeft = elevScreenX < 135 + (this._safeInsets?.left || 0);
+
+        const baseLabel = guideBonus1 ? t('guideBonus1') : t('guideElevator');
+        const fullLabel = offLeft ? `◀  ${baseLabel}` : `${baseLabel}  ▼`;
+        const borderColor = guideBonus1 ? 0x38bdf8 : 0xfbbf24;
+        const textColor = guideBonus1 ? '#fef08a' : '#fef08a';
+        const styleKey = `${fullLabel}|${borderColor}|${this._textResolution}`;
+
+        if (styleKey !== this._lastGuideKey) {
+            this._lastGuideKey = styleKey;
+            this._guideText.setText(fullLabel);
+            this._guideText.setColor(textColor);
+            const pw = Math.ceil(this._guideText.width + 28);
+            const ph = 36;
+            this._guidePillHalfW = Math.round(pw * 0.5);
+            this._guideBg.clear();
+            this._guideBg.fillStyle(0x020617, 0.8).fillRoundedRect(-pw * 0.5 + 2, -ph * 0.5 + 3, pw, ph, 11);
+            this._guideBg.fillStyle(guideBonus1 ? 0x171033 : 0x0f172a, 0.96).fillRoundedRect(-pw * 0.5, -ph * 0.5, pw, ph, 11);
+            this._guideBg.lineStyle(2.2, borderColor, 1).strokeRoundedRect(-pw * 0.5, -ph * 0.5, pw, ph, 11);
+        }
+
+        const bob = Math.sin(s.time.now * 0.0068) * 7;
+        const halfW = this._guidePillHalfW || 74;
+        if (offLeft) {
+            const x = Math.round((this._safeInsets?.left || 0) + halfW + 18 + Math.max(-5, bob * 0.65));
+            const y = Math.round(s.scale.height * 0.5);
+            this._guideContainer.setPosition(x, y);
+        } else {
+            const minX = (this._safeInsets?.left || 0) + halfW + 12;
+            const maxX = s.scale.width - (this._safeInsets?.right || 0) - halfW - 12;
+            const x = Math.round(Math.max(minX, Math.min(maxX, elevScreenX)));
+            const y = Math.round(Math.max(76 + (this._safeInsets?.top || 0), elevTopScreenY + bob));
+            this._guideContainer.setPosition(x, y);
+        }
+        this._guideContainer.setVisible(true);
+    }
+
     clearRewardFx() {
         this.goldRewardFX.clear();
         this.runSummaryBanner?.clear();
+        this.offlineEarningsBanner?.clear();
+        this._clearUnlockAnnouncement();
     }
 
     refreshElevatorSelector() {
@@ -111,22 +304,35 @@ export class GameHUD {
             this.elevatorPanel.refreshTextResolution(nextRes);
             this.touchControlsWidget.refreshTextResolution(nextRes);
             this.runSummaryBanner?.refreshTextResolution(nextRes);
+            this.offlineEarningsBanner?.refreshTextResolution(nextRes);
+            if (this._guideText) {
+                applyTextResolution(this._guideText, nextRes);
+                this._lastGuideKey = '';
+            }
+            this._unlockTexts.forEach((txt) => applyTextResolution(txt, nextRes));
         }
 
         this.scene.recordScreen?.refreshTextResolution?.();
         this.scene.upgradeBlocks?.forEach((ub) => ub.refreshTextResolution?.());
         this.scene.slotMachine?.refreshTextResolution?.();
+        this.scene.plinkoGame?.refreshTextResolution?.();
+        this.scene.vipRoom?.refreshTextResolution?.();
     }
 
     onResize(gameSize) {
         const { width: w, height: h } = gameSize;
         const safeInsets = getSafeAreaInsets(this.scene);
+        this._safeInsets = safeInsets;
 
         this.goldHUD.onResize(safeInsets);
         this.timerHUD.onResize(w, safeInsets);
         this.muteButton.onResize(w, safeInsets);
         this.touchControlsWidget.onResize(w, h, safeInsets);
         this.runSummaryBanner?.onResize(w, safeInsets);
+        this.offlineEarningsBanner?.onResize(w, safeInsets);
+        if (this._unlockBanner?.active) {
+            this._unlockBanner.setPosition(Math.round(w * 0.5), Math.round(h * 0.44));
+        }
         this.elevatorPanel.layout(w, h, safeInsets);
         this.refreshTextResolution();
     }
@@ -141,7 +347,9 @@ export class GameHUD {
             : p.gold;
         this.goldHUD.setDisplayedGold(displayedGold);
         this.goldHUD.refreshRates();
+        this.goldHUD.updateVipBadge(true);
         this.goldHUD.updateSlotBonusBadge(true);
+        this.goldHUD.updatePlinkoBadge(true);
 
         this.timerHUD.setBestTimeMs(p.getBestTimeMs(levelId));
 
@@ -149,12 +357,15 @@ export class GameHUD {
             this.scene.recordScreen.updateData(
                 p.getBestTimeMs(levelId),
                 p.getCloneGoldPerRun(levelId),
-                p.getGoldPerRun(levelId)
+                p.getPlayerRunGold(levelId)
             );
         }
         this.scene.upgradeBlocks?.forEach((ub) => {
             ub.refreshInfo(p.getUpgradeLevel(ub.upgradeId, ub.levelId), p.gold);
         });
+        this.scene.slotMachine?.refreshAffordability?.(p.gold);
+        this.scene.plinkoGame?.refreshAffordability?.(p.gold);
+        this.scene.vipRoom?.refreshAffordability?.(p.gold);
         if (this.elevatorPanel.visible) {
             this.elevatorPanel.refresh();
         }
@@ -175,6 +386,10 @@ export class GameHUD {
         this.muteButton.syncVisibility(!editorOpen);
         this.elevatorPanel.syncVisibility(!editorOpen && !inLevel && !ridingElevator);
         this.touchControlsWidget.syncVisibility(!editorOpen && !ridingElevator);
+        this._updateTutorialGuideArrow(!editorOpen && !inLevel && !ridingElevator && !this.elevatorPanel.visible);
+        if ((editorOpen || inLevel || ridingElevator || this.elevatorPanel.visible) && this._unlockBanner) {
+            this._clearUnlockAnnouncement();
+        }
     }
 
     destroy() {
@@ -184,12 +399,20 @@ export class GameHUD {
         }
         this.scene.scale.off('resize', this.onResize, this);
 
+        this._clearUnlockAnnouncement();
+        if (this._guideContainer) {
+            this._guideContainer.destroy();
+            this._guideContainer = null;
+            this._guideBg = null;
+            this._guideText = null;
+        }
         this.goldRewardFX.destroy();
         this.goldHUD.destroy();
         this.timerHUD.destroy();
         this.muteButton.destroy();
         this.touchControlsWidget.destroy();
         this.runSummaryBanner?.destroy();
+        this.offlineEarningsBanner?.destroy();
         this.elevatorPanel.destroy();
     }
 }

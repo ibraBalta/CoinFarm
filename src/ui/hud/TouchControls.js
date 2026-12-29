@@ -1,5 +1,5 @@
 import { cgSDK } from '../../sdk/crazygames.js';
-import { UI_FONT, TEXT_PAD, applyTextResolution, isTouchDeviceType } from '../uiTheme.js';
+import { UI_FONT, TEXT_PAD, CRISP_SHADOW, applyTextResolution, isTouchDeviceType } from '../uiTheme.js';
 
 export class TouchControls {
     constructor(scene, progress, textResolution, safeInsets = { top: 0, right: 0, bottom: 0, left: 0 }) {
@@ -26,65 +26,137 @@ export class TouchControls {
     }
 
     _computeScaleFactor(w, h) {
-        return Math.max(0.78, Math.min(1, Math.min(w / 800, h / 450)));
+        return Math.max(0.76, Math.min(1, Math.min(w / 800, h / 450)));
     }
 
     _build(safeInsets) {
+        // Strictly obey CrazyGames SDK device detection rule (no ontouchstart / maxTouchPoints)
         if (!isTouchDeviceType(cgSDK.getDeviceType())) {
             this.controls = null;
             return;
         }
 
         const s = this.scene;
-        s.input.addPointer(2);
+        s.input.addPointer(3);
         const { width: w, height: h } = s.scale;
         this._scaleFactor = this._computeScaleFactor(w, h);
 
         const root = s.add.container(0, 0).setScrollFactor(0).setDepth(55);
 
-        const makePadButton = (radius, symbol, accentColor) => {
+        const makeCircleButton = ({ radius, symbol, label = '', accentColor, symbolColor = '#fef08a', symbolSize = null, symbolOffsetY = 0 }) => {
             const container = s.add.container(0, 0);
-            const bg = s.add.graphics()
-                .fillStyle(0x0f172a, 0.58).fillCircle(0, 0, radius)
-                .lineStyle(2.5, accentColor, 0.85).strokeCircle(0, 0, radius);
+            const bg = s.add.graphics();
 
-            const txt = s.add.text(0, 0, symbol, {
+            const draw = (pressed = false) => {
+                bg.clear();
+                bg.fillStyle(0x020617, pressed ? 0.55 : 0.35).fillCircle(0, 3, radius + 1);
+                bg.fillStyle(pressed ? 0x1e293b : 0x0b1222, pressed ? 0.88 : 0.66).fillCircle(0, 0, radius);
+                bg.fillStyle(accentColor, pressed ? 0.24 : 0.08).fillCircle(0, 0, radius - 4);
+                bg.lineStyle(pressed ? 3.5 : 2.5, accentColor, pressed ? 1 : 0.88).strokeCircle(0, 0, radius);
+                if (pressed) {
+                    bg.lineStyle(1.5, 0xffffff, 0.55).strokeCircle(0, 0, radius - 5);
+                }
+            };
+            draw(false);
+
+            const fontSize = symbolSize ?? Math.round(radius * 0.64);
+            const symTxt = s.add.text(0, label ? symbolOffsetY - 8 : symbolOffsetY, symbol, {
                 fontFamily: UI_FONT,
-                fontSize: `${Math.round(radius * 0.72)}px`,
+                fontSize: `${fontSize}px`,
                 fontStyle: 'bold',
-                color: '#fef08a',
+                color: symbolColor,
                 padding: TEXT_PAD,
+                shadow: CRISP_SHADOW,
                 resolution: this._textResolution
             }).setOrigin(0.5);
+            this._texts.push(symTxt);
 
-            this._texts.push(txt);
-            container.add([bg, txt]);
+            const children = [bg, symTxt];
+            if (label) {
+                const subTxt = s.add.text(0, Math.round(radius * 0.34), label, {
+                    fontFamily: UI_FONT,
+                    fontSize: `${Math.max(10, Math.round(radius * 0.23))}px`,
+                    fontStyle: 'bold',
+                    color: '#f8fafc',
+                    padding: TEXT_PAD,
+                    shadow: CRISP_SHADOW,
+                    resolution: this._textResolution
+                }).setOrigin(0.5);
+                this._texts.push(subTxt);
+                children.push(subTxt);
+            }
+
+            container.add(children);
             root.add(container);
-            return { container, cx: 0, cy: 0, radius };
+            return { container, bg, draw, cx: 0, cy: 0, radius, pressed: false, baseScale: 1 };
         };
 
-        const leftBtn = makePadButton(44, '◀', 0xfbbf24);
-        const rightBtn = makePadButton(44, '▶', 0xfbbf24);
-        const jumpBtn = makePadButton(50, '▲', 0x34d399);
-        const dashBtn = makePadButton(32, '⚡', 0x34d399);
-        const resetBtn = makePadButton(28, '↻', 0x38bdf8);
+        const leftBtn = makeCircleButton({
+            radius: 48,
+            symbol: '◀',
+            accentColor: 0xfbbf24,
+            symbolColor: '#fef08a',
+            symbolSize: 34,
+            symbolOffsetY: 0
+        });
+        const rightBtn = makeCircleButton({
+            radius: 48,
+            symbol: '▶',
+            accentColor: 0xfbbf24,
+            symbolColor: '#fef08a',
+            symbolSize: 34,
+            symbolOffsetY: 0
+        });
+        const jumpBtn = makeCircleButton({
+            radius: 56,
+            symbol: '▲',
+            label: 'JUMP',
+            accentColor: 0x34d399,
+            symbolColor: '#6ee7b7',
+            symbolSize: 34,
+            symbolOffsetY: -4
+        });
+        const dashBtn = makeCircleButton({
+            radius: 40,
+            symbol: 'DASH',
+            accentColor: 0x38bdf8,
+            symbolColor: '#7dd3fc',
+            symbolSize: 16,
+            symbolOffsetY: 0
+        });
+        const resetBtn = makeCircleButton({
+            radius: 22,
+            symbol: '↻',
+            accentColor: 0x38bdf8,
+            symbolColor: '#bae6fd',
+            symbolSize: 22,
+            symbolOffsetY: -1
+        });
 
-        const bindTapButton = (btn, size, onPress) => {
-            const hit = s.add.zone(0, 0, size, size).setScrollFactor(0).setInteractive();
+        const bindTapButton = (btn, hitSize, onPress) => {
+            const hit = s.add.zone(0, 0, hitSize, hitSize).setScrollFactor(0).setInteractive();
             btn.container.add(hit);
-            const resetScale = () => btn.container.setScale(this._scaleFactor);
+            const setPressed = (isDown) => {
+                if (btn.pressed === isDown) return;
+                btn.pressed = isDown;
+                btn.draw(isDown);
+                const bs = btn.baseScale ?? this._scaleFactor;
+                btn.container.setScale(isDown ? bs * 0.91 : bs).setAlpha(isDown ? 1 : 0.84);
+            };
             hit.on('pointerdown', () => {
                 onPress();
-                btn.container.setScale(this._scaleFactor * 0.92);
+                setPressed(true);
             });
-            hit.on('pointerup', resetScale);
-            hit.on('pointerupoutside', resetScale);
-            hit.on('pointerout', resetScale);
-            hit.on('pointercancel', resetScale);
+            hit.on('pointerup', () => setPressed(false));
+            hit.on('pointerupoutside', () => setPressed(false));
+            hit.on('pointerout', () => setPressed(false));
+            hit.on('pointercancel', () => setPressed(false));
         };
 
-        bindTapButton(dashBtn, 64, () => {
-            this.input.dashJustPressed = true;
+        bindTapButton(dashBtn, 92, () => {
+            if (this.progress.hasDash) {
+                this.input.dashJustPressed = true;
+            }
         });
         bindTapButton(resetBtn, 56, () => {
             this.input.respawnJustPressed = true;
@@ -100,17 +172,23 @@ export class TouchControls {
         this._scaleFactor = sf;
 
         const { leftBtn, rightBtn, jumpBtn, dashBtn, resetBtn } = this.controls;
-        const applyBtn = (btn, x, y) => {
+        const applyBtn = (btn, x, y, scale = sf) => {
             btn.cx = x;
             btn.cy = y;
-            btn.container.setPosition(x, y).setScale(sf);
+            btn.baseScale = scale;
+            btn.container.setPosition(x, y).setScale(scale).setAlpha(0.84);
         };
 
-        applyBtn(leftBtn, safeInsets.left + Math.round(78 * sf), h - safeInsets.bottom - Math.round(76 * sf));
-        applyBtn(rightBtn, safeInsets.left + Math.round(184 * sf), h - safeInsets.bottom - Math.round(76 * sf));
-        applyBtn(jumpBtn, w - safeInsets.right - Math.round(86 * sf), h - safeInsets.bottom - Math.round(82 * sf));
-        applyBtn(dashBtn, w - safeInsets.right - Math.round(178 * sf), h - safeInsets.bottom - Math.round(118 * sf));
-        applyBtn(resetBtn, w - safeInsets.right - Math.round(188 * sf), h - safeInsets.bottom - Math.round(60 * sf));
+        // Left thumb: clean side-by-side directional buttons with generous gap
+        applyBtn(leftBtn, safeInsets.left + Math.round(82 * sf), h - safeInsets.bottom - Math.round(78 * sf));
+        applyBtn(rightBtn, safeInsets.left + Math.round(198 * sf), h - safeInsets.bottom - Math.round(78 * sf));
+
+        // Right thumb: large JUMP primary + clear DASH diagonally above-left
+        applyBtn(jumpBtn, w - safeInsets.right - Math.round(92 * sf), h - safeInsets.bottom - Math.round(86 * sf));
+        applyBtn(dashBtn, w - safeInsets.right - Math.round(206 * sf), h - safeInsets.bottom - Math.round(126 * sf));
+
+        // Top-right under MuteButton: out of the way to prevent accidental resets
+        applyBtn(resetBtn, Math.round(w - 40 - safeInsets.right), Math.round(safeInsets.top + 96), 1);
     }
 
     updateInputState() {
@@ -148,15 +226,23 @@ export class TouchControls {
         this.input.right = rightDown;
         this.input.jump = jumpDown;
 
-        leftBtn.container.setScale(leftDown ? sf * 0.92 : sf).setAlpha(leftDown ? 1 : 0.78);
-        rightBtn.container.setScale(rightDown ? sf * 0.92 : sf).setAlpha(rightDown ? 1 : 0.78);
-        jumpBtn.container.setScale(jumpDown ? sf * 0.92 : sf).setAlpha(jumpDown ? 1 : 0.78);
+        const applyVisual = (btn, isDown) => {
+            if (btn.pressed !== isDown) {
+                btn.pressed = isDown;
+                btn.draw(isDown);
+            }
+            btn.container.setScale(isDown ? sf * 0.91 : sf).setAlpha(isDown ? 1 : 0.84);
+        };
+
+        applyVisual(leftBtn, leftDown);
+        applyVisual(rightBtn, rightDown);
+        applyVisual(jumpBtn, jumpDown);
     }
 
     syncVisibility(visible) {
         if (!this.controls) return;
         this.controls.root.setVisible(visible);
-        this.controls.dashBtn?.container.setVisible(this.progress.hasDash);
+        this.controls.dashBtn?.container.setVisible(Boolean(this.progress.hasDash));
     }
 
     refreshTextResolution(nextRes) {

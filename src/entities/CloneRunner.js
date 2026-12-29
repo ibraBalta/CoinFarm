@@ -18,6 +18,7 @@ export class CloneRunner extends Phaser.GameObjects.Container {
         this.idleCycle = 0;
         this.coinTilt = 0;
         this.shimmerPhase = 0;
+        this._shadowFrameSkip = Math.floor(Math.random() * 2);
 
         this.groundShadow = scene.add.graphics();
         this.groundShadow.setDepth(4);
@@ -136,7 +137,7 @@ export class CloneRunner extends Phaser.GameObjects.Container {
             this.elapsedMs -= this.durationMs;
             if (onLoopComplete) {
                 const last = this.recording[this.recording.length - 1];
-                onLoopComplete(last.x, last.y);
+                onLoopComplete(last.x, last.y, this.isInCameraView(120));
             }
         }
 
@@ -155,12 +156,20 @@ export class CloneRunner extends Phaser.GameObjects.Container {
     }
 
     updateShadow(platforms, vx = 0) {
+        this._shadowFrameSkip = (this._shadowFrameSkip + 1) & 1;
+        if (this._shadowFrameSkip !== 0) return;
+
         this.groundShadow.clear();
 
         let closestGroundY = null;
         for (let i = 0; i < platforms.length; i++) {
             const p = platforms[i];
             if (!p || p.type === 'spikes') continue;
+
+            const hw = p.width * 0.5;
+            const hh = p.height * 0.5;
+            const cx = p.x + hw;
+            if (Math.abs(this.x - cx) > hw + hh + 24) continue;
 
             const angle = p.angle || 0;
             if (p._shadowAngle !== angle) {
@@ -174,9 +183,6 @@ export class CloneRunner extends Phaser.GameObjects.Container {
             if (Math.abs(cos) < 0.15) continue;
 
             const sin = p._shadowSin;
-            const hw = p.width * 0.5;
-            const hh = p.height * 0.5;
-            const cx = p.x + hw;
             const cy = p.y + hh;
 
             const dx = this.x - cx;

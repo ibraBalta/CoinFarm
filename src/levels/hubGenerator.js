@@ -1,3 +1,5 @@
+import { getFloorTitle } from '../config/i18n.js';
+
 export const HUB_WIDTH = 1280;
 export const HUB_HEIGHT = 720;
 
@@ -7,6 +9,61 @@ export const DEFAULT_ELEVATOR_ZONE = {
     width: 92,
     height: 148
 };
+
+const LEGACY_DEFAULT_SKY_TOP = 3868434;
+
+// 3 Biomes visuels calés sur les 3 pages d'ascenseur (Floors 1-5, 6-10, 11-15)
+const BIOME_PALETTES = [
+    // Biome 1 (Floors 1–5) : Velvet Lobby (Bordeaux profond & Laiton doré)
+    {
+        skyTop: 0x16050c,
+        skyMid: 0x380c1a,
+        skyBottom: 0x5c1729,
+        accent: 0xfbbf24
+    },
+    // Biome 2 (Floors 6–10) : Sapphire Vault (Bleu nuit saphir & Cyan glacé)
+    {
+        skyTop: 0x05101f,
+        skyMid: 0x0c2545,
+        skyBottom: 0x153e6b,
+        accent: 0x38bdf8
+    },
+    // Biome 3 (Floors 11–15) : Royal Penthouse (Obsidienne améthyste & Magenta impérial)
+    {
+        skyTop: 0x130621,
+        skyMid: 0x2b0e47,
+        skyBottom: 0x4a166e,
+        accent: 0xe879f9
+    }
+];
+
+function resolveStageTheme(stageConfig) {
+    const rawTheme = stageConfig.theme || {};
+    if (stageConfig.isBonus || typeof stageConfig.id !== 'number') {
+        return rawTheme;
+    }
+    if (rawTheme.skyTop !== undefined && rawTheme.skyTop !== LEGACY_DEFAULT_SKY_TOP) {
+        return rawTheme;
+    }
+    const biomeIdx = Math.max(0, Math.min(BIOME_PALETTES.length - 1, Math.floor((stageConfig.id - 1) / 5)));
+    const palette = BIOME_PALETTES[biomeIdx];
+    return {
+        ...rawTheme,
+        skyTop: palette.skyTop,
+        skyMid: palette.skyMid,
+        skyBottom: palette.skyBottom,
+        accent: palette.accent
+    };
+}
+
+function resolveStageName(stageConfig) {
+    if (!stageConfig.isBonus && typeof stageConfig.id === 'number') {
+        if (!stageConfig.name || stageConfig.name === 'Custom Stage') {
+            return getFloorTitle(stageConfig.id) || `Floor ${stageConfig.id}`;
+        }
+    }
+    return stageConfig.name;
+}
 
 export function createLevelWithHub(stageConfig) {
     const hubWidth = stageConfig.hubWidth ?? HUB_WIDTH;
@@ -70,12 +127,6 @@ export function createLevelWithHub(stageConfig) {
             z: p.z ?? 1
         }));
 
-    const extraHubWalls = hasStage && worldHeight > hubHeight
-        ? [
-            { x: hubWidth - 14, y: hubHeight, width: 28, height: worldHeight - hubHeight, type: 'block', angle: 0, z: 1 }
-        ]
-        : [];
-
     const borderThickness = 56;
     const topOffsetY = -2;
     const rightOffsetX = 2;
@@ -92,7 +143,6 @@ export function createLevelWithHub(stageConfig) {
                 angle: 0,
                 z: 1
             },
-            ...extraHubWalls,
             // Mur droit extérieur en glace décalé de 2px à droite
             {
                 x: totalWorldWidth + rightOffsetX,
@@ -117,13 +167,16 @@ export function createLevelWithHub(stageConfig) {
             }
         ];
 
+    const resolvedTheme = resolveStageTheme(stageConfig);
+    const resolvedName = resolveStageName(stageConfig);
+
     return {
         id: stageConfig.id,
-        name: stageConfig.name,
+        name: resolvedName,
         isBonus: Boolean(stageConfig.isBonus),
         worldWidth: totalWorldWidth,
         worldHeight,
-        theme: stageConfig.theme,
+        theme: resolvedTheme,
         spawn: hubSpawn,
         goal: hasStage && stageConfig.goal
             ? {
@@ -144,8 +197,8 @@ export function createLevelWithHub(stageConfig) {
             hasGlobalUpgrades: globalUpgrades.length > 0
         },
         platforms: [
-            // Sol du Hub fixe (y 580 -> 720)
-            { x: 0, y: 580, width: hubWidth + 14, height: hubHeight - 580, type: 'block', angle: 0, z: 1 },
+            // Sol du Hub prolongé jusqu'en bas du niveau (y 580 -> worldHeight)
+            { x: 0, y: 580, width: hubWidth + 14, height: Math.max(hubHeight, worldHeight) - 580, type: 'block', angle: 0, z: 1 },
 
             // Mur gauche complet jusqu'au haut du toit extérieur (y -58 -> 580)
             {

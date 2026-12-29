@@ -1,10 +1,13 @@
+import { cgSDK } from '../../sdk/crazygames.js';
+import { t } from '../../config/i18n.js';
 import {
     UI_FONT,
     MONO_FONT,
     TEXT_PAD,
     CRISP_SHADOW,
     applyTextResolution,
-    formatRunTime
+    formatRunTime,
+    isTouchDeviceType
 } from '../uiTheme.js';
 
 const TIMER_Y = 16;
@@ -42,7 +45,7 @@ export class TimerHUD {
             resolution: this._textResolution
         }).setOrigin(0.5);
 
-        this.recordText = s.add.text(0, 39, 'BEST --.-- s', {
+        this.recordText = s.add.text(0, 39, t('best', { time: formatRunTime(null) }), {
             fontFamily: UI_FONT,
             fontSize: '11px',
             fontStyle: 'bold',
@@ -52,7 +55,26 @@ export class TimerHUD {
             resolution: this._textResolution
         }).setOrigin(0.5);
 
-        this.container.add([bg, this.valueText, this.recordText]);
+        const children = [bg, this.valueText, this.recordText];
+        this.retryHintText = null;
+
+        if (!isTouchDeviceType(cgSDK.getDeviceType())) {
+            const hintBg = s.add.graphics();
+            this.retryHintText = s.add.text(0, TIMER_H + 12, t('retryHint'), {
+                fontFamily: UI_FONT,
+                fontSize: '10px',
+                fontStyle: 'bold',
+                color: '#cbd5e1',
+                padding: { x: 4, y: 1 },
+                resolution: this._textResolution
+            }).setOrigin(0.5);
+            const pillW = Math.max(76, Math.ceil(this.retryHintText.width + 16));
+            hintBg.fillStyle(0x0a101d, 0.76).fillRoundedRect(-pillW * 0.5, TIMER_H + 3, pillW, 18, 6);
+            hintBg.lineStyle(1, 0x334155, 0.75).strokeRoundedRect(-pillW * 0.5, TIMER_H + 3, pillW, 18, 6);
+            children.push(hintBg, this.retryHintText);
+        }
+
+        this.container.add(children);
     }
 
     setTimerMs(ms) {
@@ -65,7 +87,7 @@ export class TimerHUD {
 
     setBestTimeMs(ms) {
         if (!this.recordText) return;
-        const next = `BEST ${formatRunTime(ms)}`;
+        const next = t('best', { time: formatRunTime(ms) });
         if (this.recordText.text !== next) {
             this.recordText.setText(next);
         }
@@ -136,6 +158,7 @@ export class TimerHUD {
         this._textResolution = nextRes;
         applyTextResolution(this.valueText, nextRes);
         applyTextResolution(this.recordText, nextRes);
+        if (this.retryHintText) applyTextResolution(this.retryHintText, nextRes);
     }
 
     destroy() {

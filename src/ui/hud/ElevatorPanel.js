@@ -1,3 +1,6 @@
+import { soundFX } from '../../audio/SoundFX.js';
+import { t } from '../../config/i18n.js';
+import { drawVectorStar } from '../RecordScreen.js';
 import {
     MAX_AVAILABLE_LEVEL,
     LEVELS_PER_PAGE,
@@ -64,7 +67,7 @@ export class ElevatorPanel {
             .fillStyle(0xfbbf24, 0.85).fillRoundedRect(panelW * 0.5 - 14, 9, 28, 3, 1.5)
             .lineStyle(1, 0x334155, 0.65).lineBetween(16, 40, panelW - 16, 40);
 
-        this.titleText = s.add.text(panelW * 0.5, 26, 'ELEVATOR', {
+        this.titleText = s.add.text(panelW * 0.5, 26, t('elevator'), {
             fontFamily: UI_FONT,
             fontSize: '12px',
             fontStyle: 'bold',
@@ -143,6 +146,10 @@ export class ElevatorPanel {
                 state: 'missing',
                 hovered: false,
                 isBonus: false,
+                isMaxed: false,
+                starsCount: 0,
+                showStars: false,
+                guideHighlight: false,
                 reqLevel: 0,
                 flashTimer: null
             };
@@ -152,18 +159,22 @@ export class ElevatorPanel {
                 if (targetFloor === null || targetFloor === undefined) return;
 
                 if (slotObj.state === 'missing') {
+                    soundFX.playBump();
                     this._shakeSlot(slotObj, false);
                     return;
                 }
                 if (slotObj.state === 'locked') {
+                    soundFX.playBump();
                     this._shakeSlot(slotObj, true);
                     return;
                 }
                 if (slotObj.state === 'current') {
+                    soundFX.playUiClick(false);
                     this.setVisible(false);
                     return;
                 }
 
+                soundFX.playUiClick(true);
                 this.setVisible(false);
                 this.scene.travelToLevelFloor(targetFloor);
             });
@@ -211,6 +222,7 @@ export class ElevatorPanel {
 
         const hit = s.add.zone(cx, cy, 32, 26).setScrollFactor(0).setInteractive({ useHandCursor: true });
         hit.on('pointerdown', () => {
+            soundFX.playUiClick(false);
             const pages = Math.max(1, Math.ceil(MAX_AVAILABLE_LEVEL / LEVELS_PER_PAGE));
             this.page = (this.page + dir + pages) % pages;
             this.refresh();
@@ -220,8 +232,32 @@ export class ElevatorPanel {
         this._arrowBtns.push({ cx, cy, hitW: 32, hitH: 26, hovered: false, draw });
     }
 
+    _drawFloorPrestige(slot) {
+        const { btnBg, badge, btnW, btnH, isMaxed, starsCount, showStars, guideHighlight } = slot;
+        const cy = btnH * 0.5;
+
+        if (guideHighlight) {
+            badge.setText(t('guideBonus1Btn')).setColor('#fef08a');
+            return;
+        }
+
+        if (isMaxed) {
+            badge.setText(t('maxBadge')).setColor('#ddd6fe');
+        } else {
+            badge.setText('');
+        }
+
+        if (!showStars) return;
+        const step = 10.5;
+        const rightStarX = isMaxed ? (btnW - 13 - Math.ceil(badge.width) - 8) : (btnW - 13);
+        for (let i = 0; i < 3; i++) {
+            const sx = rightStarX - (2 - i) * step;
+            drawVectorStar(btnBg, sx, cy, 4.1, i < starsCount);
+        }
+    }
+
     _drawFloorButton(slot) {
-        const { btnBg, label, badge, btnW, btnH, state, hovered, isBonus, reqLevel } = slot;
+        const { btnBg, label, badge, btnW, btnH, state, hovered, isBonus, isMaxed, guideHighlight, reqLevel } = slot;
         const r = 9;
         btnBg.clear();
 
@@ -229,7 +265,7 @@ export class ElevatorPanel {
             btnBg.fillStyle(0x0f172a, 0.35).fillRoundedRect(0, 0, btnW, btnH, r);
             btnBg.lineStyle(1, 0x1e293b, 0.5).strokeRoundedRect(0, 0, btnW, btnH, r);
             label.setX(14).setColor('#475569');
-            badge.setText('SOON').setColor('#334155');
+            badge.setText(t('soon')).setColor('#334155');
             return;
         }
 
@@ -238,7 +274,7 @@ export class ElevatorPanel {
             btnBg.lineStyle(1, 0x1e293b, 0.85).strokeRoundedRect(0, 0, btnW, btnH, r);
             btnBg.fillStyle(0x334155, 0.9).fillCircle(12, btnH * 0.5, 2.5);
             label.setX(23).setColor('#64748b');
-            badge.setText(`LV ${reqLevel}`).setColor('#64748b');
+            badge.setText(t('lvReq', { n: reqLevel })).setColor('#64748b');
             return;
         }
 
@@ -246,28 +282,40 @@ export class ElevatorPanel {
             btnBg.fillStyle(isBonus ? 0x2a1b47 : 0x1c2538, 0.96).fillRoundedRect(0, 0, btnW, btnH, r);
             btnBg.lineStyle(1.5, 0xfbbf24, 0.92).strokeRoundedRect(0, 0, btnW, btnH, r);
             btnBg.fillStyle(0xfbbf24, 1).fillRoundedRect(6, 9, 3, btnH - 18, 1.5);
-            btnBg.fillStyle(0xfbbf24, 1).fillCircle(btnW - 13, btnH * 0.5, 3);
+            if (!isMaxed && !slot.showStars) {
+                btnBg.fillStyle(0xfbbf24, 1).fillCircle(btnW - 13, btnH * 0.5, 3);
+            }
             label.setX(18).setColor('#fef08a');
-            badge.setText('');
+            this._drawFloorPrestige(slot);
             return;
         }
 
         if (state === 'bonus') {
+            if (guideHighlight) {
+                btnBg.fillStyle(0xfbbf24, 0.16).fillRoundedRect(-2, -2, btnW + 4, btnH + 4, r + 2);
+                btnBg.fillStyle(hovered ? 0x3b236e : 0x2c1957, 0.98).fillRoundedRect(0, 0, btnW, btnH, r);
+                btnBg.lineStyle(2.2, 0xfbbf24, 1).strokeRoundedRect(0, 0, btnW, btnH, r);
+                btnBg.fillStyle(0xfef08a, 1).fillCircle(12, btnH * 0.5, 3.6);
+                label.setX(23).setColor('#fef08a');
+                this._drawFloorPrestige(slot);
+                return;
+            }
             btnBg.fillStyle(hovered ? 0x352063 : 0x221540, 0.94).fillRoundedRect(0, 0, btnW, btnH, r);
             btnBg.lineStyle(hovered ? 1.5 : 1, hovered ? 0xc084fc : 0x7c3aed, hovered ? 0.95 : 0.65)
                 .strokeRoundedRect(0, 0, btnW, btnH, r);
             btnBg.fillStyle(0xc084fc, hovered ? 1 : 0.85).fillCircle(12, btnH * 0.5, 3);
             label.setX(23).setColor(hovered ? '#ffffff' : '#ede9fe');
-            badge.setText('');
+            this._drawFloorPrestige(slot);
             return;
         }
 
+        const borderCol = hovered ? 0x34d399 : (isMaxed ? 0xa78bfa : 0x334155);
         btnBg.fillStyle(hovered ? 0x1f304a : 0x142033, 0.92).fillRoundedRect(0, 0, btnW, btnH, r);
-        btnBg.lineStyle(hovered ? 1.5 : 1, hovered ? 0x34d399 : 0x334155, hovered ? 0.9 : 0.72)
+        btnBg.lineStyle(hovered ? 1.5 : 1, borderCol, hovered ? 0.9 : 0.78)
             .strokeRoundedRect(0, 0, btnW, btnH, r);
-        btnBg.fillStyle(0x34d399, hovered ? 1 : 0.8).fillCircle(12, btnH * 0.5, 3);
+        btnBg.fillStyle(isMaxed ? 0xfbbf24 : 0x34d399, hovered ? 1 : 0.85).fillCircle(12, btnH * 0.5, 3);
         label.setX(23).setColor(hovered ? '#ffffff' : '#e2e8f0');
-        badge.setText('');
+        this._drawFloorPrestige(slot);
     }
 
     _shakeSlot(slot, flashRed = false) {
@@ -414,6 +462,10 @@ export class ElevatorPanel {
             const prevState = slot.state;
             const prevReqLevel = slot.reqLevel;
             const prevIsBonus = slot.isBonus;
+            const prevIsMaxed = slot.isMaxed;
+            const prevStarsCount = slot.starsCount;
+            const prevShowStars = slot.showStars;
+            const prevGuideHighlight = slot.guideHighlight;
 
             slot.floorId = isValid ? floorId : null;
             slot.visible = isValid;
@@ -435,6 +487,15 @@ export class ElevatorPanel {
             const unlocked = exists && this.progress.isLevelUnlocked(floorId);
             const isCurrent = floorId === currentFloor;
             const reqLevel = isBonus ? getBonusUnlockLevel(floorId) : floorId - 1;
+            const isMaxed = unlocked && Boolean(this.progress.isFloorMaxed?.(floorId));
+            const hasBestTime = !isBonus && unlocked && this.progress.getBestTimeMs?.(floorId) !== null;
+            const starsObj = (!isBonus && unlocked) ? this.progress.getLevelStars?.(floorId) : null;
+            const starsCount = starsObj?.stars || 0;
+            const showStars = Boolean(hasBestTime || starsCount > 0);
+            const guideHighlight = floorId === 'bonus_1'
+                && unlocked
+                && !isCurrent
+                && Boolean(this.progress.shouldGuideToBonus1?.(currentFloor));
 
             let nextState = 'unlocked';
             if (!exists) nextState = 'missing';
@@ -447,9 +508,17 @@ export class ElevatorPanel {
                 floorChanged ||
                 prevState !== nextState ||
                 prevReqLevel !== reqLevel ||
-                prevIsBonus !== isBonus;
+                prevIsBonus !== isBonus ||
+                prevIsMaxed !== isMaxed ||
+                prevStarsCount !== starsCount ||
+                prevShowStars !== showStars ||
+                prevGuideHighlight !== guideHighlight;
 
             slot.isBonus = isBonus;
+            slot.isMaxed = isMaxed;
+            slot.starsCount = starsCount;
+            slot.showStars = showStars;
+            slot.guideHighlight = guideHighlight;
             slot.reqLevel = reqLevel;
             slot.state = nextState;
 
@@ -461,6 +530,16 @@ export class ElevatorPanel {
                 slot.flashTimer = null;
                 this.scene.tweens.killTweensOf(slot.rowContainer);
                 slot.rowContainer.setX(slot.baseX);
+                if (guideHighlight) {
+                    this.scene.tweens.add({
+                        targets: slot.rowContainer,
+                        x: slot.baseX + 4,
+                        duration: 420,
+                        yoyo: true,
+                        repeat: -1,
+                        ease: 'Sine.easeInOut'
+                    });
+                }
             }
 
             const nextCursor = (nextState === 'unlocked' || nextState === 'bonus') ? 'pointer' : 'default';
@@ -494,7 +573,8 @@ export class ElevatorPanel {
 
         if (justOpened) {
             const currentFloor = this.scene.currentLevelData?.id || 1;
-            this.page = getPageForLevel(currentFloor);
+            const forceBonus1Page = Boolean(this.progress.shouldGuideToBonus1?.(currentFloor));
+            this.page = forceBonus1Page ? 0 : getPageForLevel(currentFloor);
             this.layout(this.scene.scale.width, this.scene.scale.height, this._safeInsets);
         } else if (justClosed) {
             if (this.container) this.scene.tweens.killTweensOf(this.container);

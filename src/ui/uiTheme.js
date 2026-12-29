@@ -13,10 +13,17 @@ export function getSafeAreaInsets(scene = null) {
         return { top: 0, right: 0, bottom: 0, left: 0 };
     }
 
-    const style = window.getComputedStyle(document.documentElement);
-    const parsePx = (prop) => {
-        const raw = parseFloat(style.getPropertyValue(prop));
-        return Number.isFinite(raw) && raw > 0 ? raw : 0;
+    const probe = document.getElementById('safe-area-probe');
+    const probeStyle = probe ? window.getComputedStyle(probe) : null;
+    const rootStyle = window.getComputedStyle(document.documentElement);
+
+    const readSide = (paddingProp, customProp) => {
+        if (probeStyle) {
+            const pVal = parseFloat(probeStyle[paddingProp]);
+            if (Number.isFinite(pVal) && pVal > 0) return pVal;
+        }
+        const cVal = parseFloat(rootStyle.getPropertyValue(customProp));
+        return Number.isFinite(cVal) && cVal > 0 ? cVal : 0;
     };
 
     let scale = 1;
@@ -26,10 +33,10 @@ export function getSafeAreaInsets(scene = null) {
     const inv = scale > 0.25 ? 1 / scale : 1;
 
     return {
-        top: Math.round(parsePx('--safe-top') * inv),
-        right: Math.round(parsePx('--safe-right') * inv),
-        bottom: Math.round(parsePx('--safe-bottom') * inv),
-        left: Math.round(parsePx('--safe-left') * inv)
+        top: Math.round(readSide('paddingTop', '--safe-top') * inv),
+        right: Math.round(readSide('paddingRight', '--safe-right') * inv),
+        bottom: Math.round(readSide('paddingBottom', '--safe-bottom') * inv),
+        left: Math.round(readSide('paddingLeft', '--safe-left') * inv)
     };
 }
 

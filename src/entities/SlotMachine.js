@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import {soundFX} from '../audio/SoundFX.js';
+import { t } from '../config/i18n.js';
 import {
     applyTextResolution,
     CRISP_SHADOW,
@@ -143,6 +144,7 @@ export class SlotMachine {
 
         this.buildGiantCases(centerX);
         this.buildTopLedScreen(centerX);
+        this.buildInfoCard();
         this.buildProbabilityBoard();
         this.buildBetPod(this.betPlatform);
         this.buildPlayPod(this.playPlatform);
@@ -150,14 +152,70 @@ export class SlotMachine {
         this.refreshAllDisplays();
     }
 
+    buildInfoCard() {
+        const s = this.scene;
+        const bw = 168;
+        const bh = 148;
+        const bx = this.panelBounds.x - bw - 18;
+        const by = Math.round(this.panelBounds.y + (this.panelBounds.h - bh) * 0.5);
+
+        const card = s.add.container(bx, by).setDepth(7);
+        const bg = s.add.graphics();
+        bg.fillStyle(0x04020a, 0.8).fillRoundedRect(-4, -4, bw + 8, bh + 8, 16);
+        bg.fillStyle(0x0f081c, 0.94).fillRoundedRect(0, 0, bw, bh, 14);
+        bg.lineStyle(2.2, THEME.frameGold, 0.85).strokeRoundedRect(0, 0, bw, bh, 14);
+        bg.fillStyle(0x23123d, 1).fillRoundedRect(2, 2, bw - 4, 30, { tl: 12, tr: 12, bl: 0, br: 0 });
+
+        const header = s.add.text(bw * 0.5, 17, t('luckySlots'), {
+            fontFamily: UI_FONT,
+            fontSize: '12px',
+            fontStyle: 'bold',
+            color: '#fef08a',
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
+            resolution: this.textResolution
+        }).setOrigin(0.5);
+
+        const line1 = s.add.text(bw * 0.5, 62, '+10% ➔ +300%', {
+            fontFamily: UI_FONT,
+            fontSize: '18px',
+            fontStyle: 'bold',
+            color: '#fef08a',
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
+            resolution: this.textResolution
+        }).setOrigin(0.5);
+
+        const line2 = s.add.text(bw * 0.5, 98, t('globalGoldBoost'), {
+            fontFamily: UI_FONT,
+            fontSize: '11px',
+            fontStyle: 'bold',
+            color: '#34d399',
+            padding: TEXT_PAD,
+            resolution: this.textResolution
+        }).setOrigin(0.5);
+
+        const line3 = s.add.text(bw * 0.5, 120, t('playerPlusClones'), {
+            fontFamily: UI_FONT,
+            fontSize: '10px',
+            fontStyle: 'bold',
+            color: '#cbd5e1',
+            padding: TEXT_PAD,
+            resolution: this.textResolution
+        }).setOrigin(0.5);
+
+        card.add([bg, header, line1, line2, line3]);
+        this.infoCard = { card, texts: [header, line1, line2, line3] };
+    }
+
     buildGiantCases(centerX) {
         const s = this.scene;
-        const caseW = 178;
+        const caseW = 152;
         const caseH = 166;
-        const spacing = 224;
+        const spacing = 188;
         const caseY = 236;
 
-        const panelW = spacing * 2 + caseW + 56;
+        const panelW = spacing * 2 + caseW + 48;
         const panelH = caseH + 52;
         const panelX = centerX - panelW * 0.5;
         const panelY = caseY - panelH * 0.5;
@@ -310,7 +368,7 @@ export class SlotMachine {
 
     buildProbabilityBoard() {
         const s = this.scene;
-        const bx = this.panelBounds.x + this.panelBounds.w + 16;
+        const bx = this.panelBounds.x + this.panelBounds.w + 18;
         const by = this.panelBounds.y;
         const bw = 168;
         const bh = this.panelBounds.h;
@@ -322,7 +380,7 @@ export class SlotMachine {
         bg.lineStyle(2.5, 0x475569, 0.95).strokeRoundedRect(0, 0, bw, bh, 14);
         bg.fillStyle(0x1e293b, 1).fillRoundedRect(2, 2, bw - 4, 30, { tl: 12, tr: 12, bl: 0, br: 0 });
 
-        const header = s.add.text(12, 17, 'CHANCES', {
+        const header = s.add.text(12, 17, t('chances'), {
             fontFamily: UI_FONT,
             fontSize: '12px',
             fontStyle: 'bold',
@@ -386,7 +444,7 @@ export class SlotMachine {
         const tier = BET_TIERS[tierIdx];
         const total = tier.weights.reduce((acc, w) => acc + w, 0);
 
-        this.probaBoard?.luckTag?.setText(`LUCK ${tierIdx + 1}/${BET_TIERS.length}`);
+        this.probaBoard?.luckTag?.setText(t('tierTag', { cur: tierIdx + 1, max: BET_TIERS.length }));
         this.probaBoard?.luckTag?.setColor(tierIdx >= 3 ? '#38bdf8' : '#fbbf24');
 
         this.probaRows.forEach((row) => {
@@ -424,7 +482,7 @@ export class SlotMachine {
         const luckBarGraphics = s.add.graphics();
         const bumperPad = s.add.graphics();
 
-        const titleText = s.add.text(0, -hh + 17, 'BET', {
+        const titleText = s.add.text(0, -hh + 17, t('boostTier'), {
             fontFamily: UI_FONT,
             fontSize: '12px',
             fontStyle: 'bold',
@@ -465,7 +523,7 @@ export class SlotMachine {
         const podGraphics = s.add.graphics();
         const bumperPad = s.add.graphics();
 
-        const mainText = s.add.text(0, -13, 'PLAY', {
+        const mainText = s.add.text(0, -13, t('spin'), {
             fontFamily: UI_FONT,
             fontSize: '26px',
             fontStyle: 'bold',
@@ -525,9 +583,9 @@ export class SlotMachine {
         const remBonus = this.progress.getSlotBonusRemainingMs();
         if (remBonus > 0) {
             const bonusPct = Math.round(this.progress.slotBonusAdd * 100);
-            this.drawTopLedScreen(`+${bonusPct}% GOLD (GLOBAL)  •  ${formatCountdown(remBonus)}`, '#34d399', THEME.frameEmerald);
+            this.drawTopLedScreen(t('slotActiveLed', { pct: bonusPct, time: formatCountdown(remBonus) }), '#34d399', THEME.frameEmerald);
         } else {
-            this.drawTopLedScreen('BONUS GOLD (+10% ➔ +300%)', '#fef08a', THEME.frameGold);
+            this.drawTopLedScreen(t('slotIdleLed'), '#fef08a', THEME.frameGold);
         }
     }
 
@@ -603,11 +661,11 @@ export class SlotMachine {
         } else if (onCooldown) {
             mainText.setText(formatCountdown(cooldownMs));
             mainText.setColor('#ddd6fe');
-            priceText.setText('WAIT');
+            priceText.setText(t('wait'));
             priceText.setColor('#a78bfa');
             priceText.setX(0);
         } else {
-            mainText.setText('PLAY');
+            mainText.setText(t('spin'));
             mainText.setColor(affordable ? '#ffffff' : '#94a3b8');
 
             const coinR = 6;
@@ -788,7 +846,7 @@ export class SlotMachine {
         }
 
         if (forcedFloor) {
-            this.scene.spawnCelebrationText(cObj.cx, cObj.cy - 98, 'MIN +10%', '#fdba74', 850, 22);
+            this.scene.spawnCelebrationText(cObj.cx, cObj.cy - 98, t('minGuarantee'), '#fdba74', 850, 22);
         }
 
         const lockedSum = this.cases
@@ -812,7 +870,8 @@ export class SlotMachine {
 
     finishRoll(totalAdd) {
         const bonusAdd = Math.max(0.1, Math.min(3.0, Math.round(totalAdd * 10) / 10));
-        this.progress.activateSlotBonus(bonusAdd, SLOT_BONUS_DURATION_MS, SLOT_COOLDOWN_DURATION_MS);
+        const cdMs = this.progress.getSlotCooldownMs?.() ?? SLOT_COOLDOWN_DURATION_MS;
+        this.progress.activateSlotBonus(bonusAdd, SLOT_BONUS_DURATION_MS, cdMs);
         this.state = 'idle';
         this.scene.refreshAllUI();
         this.refreshAllDisplays();
@@ -1046,6 +1105,7 @@ export class SlotMachine {
         this.textResolution = res;
 
         applyTextResolution(this.topScreen?.text, res);
+        this.infoCard?.texts?.forEach((t) => applyTextResolution(t, res));
         applyTextResolution(this.probaBoard?.header, res);
         applyTextResolution(this.probaBoard?.luckTag, res);
         this.probaRows.forEach((r) => {
@@ -1083,6 +1143,7 @@ export class SlotMachine {
         this.cases = [];
 
         this.topScreen?.container?.destroy();
+        this.infoCard?.card?.destroy();
         this.probaBoard?.board?.destroy();
         this.root?.destroy();
     }

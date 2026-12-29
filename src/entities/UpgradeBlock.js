@@ -1,10 +1,13 @@
 import { soundFX } from '../audio/SoundFX.js';
+import { cgSDK } from '../sdk/crazygames.js';
+import { t } from '../config/i18n.js';
 import {
     formatGold,
     UI_FONT,
     getTextResolution,
     applyTextResolution,
-    fitTextToWidth
+    fitTextToWidth,
+    isTouchDeviceType
 } from '../ui/uiTheme.js';
 
 const CRISP_SHADOW = { offsetX: 0, offsetY: 1, color: '#000000', blur: 0, fill: true };
@@ -29,11 +32,11 @@ const BLOCK_THEME = {
 
 function createGlobalCloneGoldDef(baseCost) {
     return {
-        title: 'CLONE GOLD (GLOBAL)',
+        get title() { return t('up_clone_global'); },
         scope: 'global',
         hideLevel: true,
         singleValue: true,
-        purchasedLabel: 'OWNED',
+        get purchasedLabel() { return t('owned'); },
         maxLevel: 1,
         baseCost,
         growth: 1,
@@ -41,7 +44,7 @@ function createGlobalCloneGoldDef(baseCost) {
         formatCurrent: () => '+25%',
         formatNext: () => '',
         formatCenter: () => '+25%',
-        formatPurchase: () => '+25% CLONE GOLD (ALL LEVELS)!'
+        formatPurchase: () => t('up_clone_global_buy')
     };
 }
 
@@ -361,7 +364,7 @@ export function getCloneMultiplierValue(level, levelId = 1) {
 
 export const UPGRADE_DEFINITIONS = {
     gold_per_run: {
-        title: 'GOLD / RUN',
+        get title() { return t('up_gold_per_run'); },
         scope: 'level',
         maxLevel: Infinity,
         baseCost: 3,
@@ -380,10 +383,10 @@ export const UPGRADE_DEFINITIONS = {
             const nxt = formatGold(getGoldPerRunValue(level + 1, levelId));
             return `${cur} / ${nxt}`;
         },
-        formatPurchase: (nextLevel, levelId = 1) => `${formatGold(getGoldPerRunValue(nextLevel, levelId))} GOLD / RUN!`
+        formatPurchase: (nextLevel, levelId = 1) => t('up_gold_per_run_buy', { val: formatGold(getGoldPerRunValue(nextLevel, levelId)) })
     },
     clone_count: {
-        title: 'CLONES',
+        get title() { return t('up_clone_count'); },
         scope: 'level',
         maxLevel: Infinity,
         baseCost: 10,
@@ -402,10 +405,10 @@ export const UPGRADE_DEFINITIONS = {
             const nxt = getCloneCountValue(level + 1, levelId);
             return `${cur} / ${nxt}`;
         },
-        formatPurchase: (nextLevel, levelId = 1) => `${getCloneCountValue(nextLevel, levelId)} CLONES!`
+        formatPurchase: (nextLevel, levelId = 1) => t('up_clone_count_buy', { val: getCloneCountValue(nextLevel, levelId) })
     },
     clone_gold: {
-        title: 'CLONE GOLD',
+        get title() { return t('up_clone_gold'); },
         scope: 'level',
         maxLevel: Infinity,
         baseCost: 2,
@@ -424,37 +427,38 @@ export const UPGRADE_DEFINITIONS = {
             const nxt = formatGold(getCloneMultiplierValue(level + 1, levelId));
             return `x${cur} / x${nxt}`;
         },
-        formatPurchase: (nextLevel, levelId = 1) => (
-            `x${formatGold(getCloneMultiplierValue(nextLevel, levelId))} CLONE MULT!`
-        )
+        formatPurchase: (nextLevel, levelId = 1) => t('up_clone_gold_buy', { val: formatGold(getCloneMultiplierValue(nextLevel, levelId)) })
     },
     clone_gold_global_4: createGlobalCloneGoldDef(40000),
     clone_gold_global_5: createGlobalCloneGoldDef(220000),
     clone_gold_global_6: createGlobalCloneGoldDef(470000),
     clone_gold_global_7: createGlobalCloneGoldDef(1400000),
     dash_unlock: {
-        title: 'DASH SKILL',
+        get title() { return t('up_dash'); },
         scope: 'skill',
         maxLevel: 1,
         baseCost: 40,
         growth: 1,
         getMaxLevelForLevel: () => 1,
-        formatCurrent: (level) => (level >= 1 ? 'ACTIVE' : 'LOCKED'),
-        formatNext: (level) => (level >= 1 ? '' : 'UNLOCK'),
-        formatCenter: (level) => (level >= 1 ? 'ACTIVE' : 'UNLOCK'),
-        formatPurchase: () => 'DASH UNLOCKED!'
+        formatCurrent: (level) => (level >= 1 ? t('active') : t('locked')),
+        formatNext: (level) => {
+            if (level >= 1) return '';
+            return isTouchDeviceType(cgSDK.getDeviceType()) ? t('unlock') : t('onboardDashKeys');
+        },
+        formatCenter: (level) => (level >= 1 ? t('active') : t('unlock')),
+        formatPurchase: () => t('up_dash_buy')
     },
     walljump_unlock: {
-        title: 'WALL JUMP',
+        get title() { return t('up_walljump'); },
         scope: 'skill',
         maxLevel: 1,
         baseCost: 640,
         growth: 1,
         getMaxLevelForLevel: () => 1,
-        formatCurrent: (level) => (level >= 1 ? 'ACTIVE' : 'LOCKED'),
-        formatNext: (level) => (level >= 1 ? '' : 'UNLOCK'),
-        formatCenter: (level) => (level >= 1 ? 'ACTIVE' : 'UNLOCK'),
-        formatPurchase: () => 'WALL JUMP UNLOCKED!'
+        formatCurrent: (level) => (level >= 1 ? t('active') : t('locked')),
+        formatNext: (level) => (level >= 1 ? '' : t('unlock')),
+        formatCenter: (level) => (level >= 1 ? t('active') : t('unlock')),
+        formatPurchase: () => t('up_walljump_buy')
     }
 };
 
@@ -847,12 +851,12 @@ export class UpgradeBlock {
             if (this.levelText.text !== '') this.levelText.setText('');
         } else {
             this.levelText.setVisible(true);
-            let nextLevelLabel = `LV. ${this.level}`;
+            let nextLevelLabel = `${t('lvPrefix')} ${this.level}`;
             if (maxLv === 1) {
-                const scopeLabel = this.def.scope === 'global' ? 'GLOBAL' : 'SKILL';
+                const scopeLabel = this.def.scope === 'global' ? t('scopeGlobal') : t('scopeSkill');
                 nextLevelLabel = `${scopeLabel} • ${this.level} / 1`;
             } else if (Number.isFinite(maxLv)) {
-                nextLevelLabel = `LV. ${this.level} / ${maxLv}`;
+                nextLevelLabel = `${t('lvPrefix')} ${this.level} / ${maxLv}`;
             }
             const levelKey = `${nextLevelLabel}|${maxed}|${this.textResolution}`;
             if (levelKey !== this._lastLevelKey) {
@@ -908,7 +912,7 @@ export class UpgradeBlock {
             this.priceGroup.setScale(1);
 
             if (maxed || cost === null) {
-                this.priceText.setText(this.def.purchasedLabel || 'MAXED');
+                this.priceText.setText(this.def.purchasedLabel || t('maxed'));
                 this.priceText.setColor(BLOCK_THEME.maxedHex);
                 fitTextToWidth(this.priceText, this.boxW - 22, 14, 10);
                 this.priceText.setX(0);
@@ -976,15 +980,62 @@ export class UpgradeBlock {
         const cost = this.getCost();
         if (cost !== null && currentGold >= cost) {
             const nextLevel = this.level + 1;
+            const maxLv = this.getMaxLevel();
+            const becameMaxed = Number.isFinite(maxLv) && nextLevel >= maxLv;
+
             this.playBumpAnimation(true);
             soundFX.playUpgrade();
             onPurchase(cost, nextLevel);
+
+            if (typeof this.def.formatPurchase === 'function' && this.scene?.spawnCelebrationText) {
+                const msg = this.def.formatPurchase(nextLevel, this.levelId);
+                this.scene.spawnCelebrationText(
+                    this.cx,
+                    this.cy - Math.round(this.boxH * 0.5) - 44,
+                    msg,
+                    becameMaxed ? '#ddd6fe' : '#6ee7b7',
+                    950,
+                    36,
+                    { fontSize: '15px', pop: true }
+                );
+            }
+            this._spawnBlockSparks(becameMaxed ? 0xa78bfa : 0x34d399, becameMaxed ? 18 : 10);
             return true;
         }
 
         this.playBumpAnimation(false);
         soundFX.playBump();
+        if (cost !== null && this.scene?.spawnCelebrationText) {
+            this.scene.cameras?.main?.shake?.(80, 0.0025);
+            this.scene.spawnCelebrationText(
+                this.cx,
+                this.cy - Math.round(this.boxH * 0.5) - 40,
+                `-${formatGold(cost)}`,
+                '#fca5a5',
+                750,
+                20,
+                { fontSize: '14px' }
+            );
+        }
         return false;
+    }
+
+    _spawnBlockSparks(color = 0x34d399, count = 10) {
+        const s = this.scene;
+        if (!s?.textures?.exists?.('particle_soft')) return;
+        const emitter = s.add.particles(this.cx, this.cy + Math.round(this.boxH * 0.35), 'particle_soft', {
+            speed: { min: 55, max: 195 },
+            scale: { start: 0.65, end: 0 },
+            alpha: { start: 1, end: 0 },
+            tint: [color, 0xfef08a, 0xffffff],
+            lifespan: 340,
+            quantity: count,
+            emitting: false
+        }).setDepth(21);
+        emitter.explode(count);
+        s.time.delayedCall(380, () => {
+            if (emitter.active) emitter.destroy();
+        });
     }
 
     setVisible(visible) {

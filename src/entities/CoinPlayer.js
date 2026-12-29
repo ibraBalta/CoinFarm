@@ -75,7 +75,11 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         this.onCeiling = false;
         this.ceilingSurfaceType = 'block';
 
-        // État visuel
+        // État visuel & expressivité mascotte
+        this.playFootsteps = customConfig.playFootsteps !== false;
+        this._lastStepIdx = 0;
+        this._blinkCooldown = 2.8;
+        this._blinkRemaining = 0;
         this.walkCycle = 0;
         this.idleCycle = 0;
         this.scaleXVisual = 1;
@@ -1216,15 +1220,22 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
             const p = platforms[i];
             if (!p || p.type === 'spikes') continue;
 
-            const cx = p.x + p.width * 0.5;
-            const cy = p.y + p.height * 0.5;
             const hw = p.width * 0.5;
             const hh = p.height * 0.5;
-            const rad = Phaser.Math.DegToRad(p.angle || 0);
-            const cos = Math.cos(rad);
-            const sin = Math.sin(rad);
+            const cx = p.x + hw;
+            if (Math.abs(this.x - cx) > hw + hh + 24) continue;
 
+            const cy = p.y + hh;
+            const angle = p.angle || 0;
+            if (p._shadowAngle !== angle) {
+                const rad = Phaser.Math.DegToRad(angle);
+                p._shadowAngle = angle;
+                p._shadowCos = Math.cos(rad);
+                p._shadowSin = Math.sin(rad);
+            }
+            const cos = p._shadowCos;
             if (Math.abs(cos) < 0.15) continue;
+            const sin = p._shadowSin;
 
             const dx = this.x - cx;
             const lx = (dx - hh * sin) / cos;
@@ -1276,6 +1287,26 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         this.coinTilt = Phaser.Math.Linear(this.coinTilt, targetTilt, fastLerp);
         this.shimmerPhase += dt * 2.6;
 
+        // Clignement naturel des yeux
+        if (this._blinkRemaining > 0) {
+            this._blinkRemaining = Math.max(0, this._blinkRemaining - dt);
+        } else {
+            this._blinkCooldown -= dt;
+            if (this._blinkCooldown <= 0) {
+                this._blinkRemaining = 0.11;
+                this._blinkCooldown = 2.4 + Math.random() * 2.6;
+            }
+        }
+
+        // Son discret de frottement (freinage glace ou wall-slide)
+        if (this.playFootsteps && this.scene?.scene?.key === 'GameScene') {
+            if (isIceBraking && absVx > 95) {
+                soundFX.playSlideTick('ice', Math.min(1, absVx / 340));
+            } else if (!isGrounded && this.onWall && this.vy > 55 && !this.isDashing) {
+                soundFX.playSlideTick('wall', Math.min(1, this.vy / 250));
+            }
+        }
+
         let bobOffset = 0;
         let backLeg = { swing: 0, lift: 0 };
         let frontLeg = { swing: 0, lift: 0 };
@@ -1305,6 +1336,14 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
                     ? 7 + speedRatio * 6
                     : 10 + speedRatio * 11;
             this.walkCycle += dt * strideFreq;
+
+            const stepIdx = Math.floor(this.walkCycle / Math.PI);
+            if (stepIdx !== this._lastStepIdx) {
+                this._lastStepIdx = stepIdx;
+                if (this.playFootsteps && speedRatio > 0.18 && this.scene?.scene?.key === 'GameScene') {
+                    soundFX.playStep(this.surfaceType);
+                }
+            }
 
             const backPhase = this.walkCycle;
             const frontPhase = this.walkCycle + Math.PI;
@@ -1394,19 +1433,64 @@ export class CoinPlayer extends Phaser.GameObjects.Container {
         g.lineStyle(2.8, 0x18181b, 1);
         g.strokeEllipse(0, 0, radiusX * 2, radiusY * 2);
 
-        // 4. Emblème central
-        const emblemW = Math.max(2.8, 5.2 * turnAbs);
-        const emblemH = 19.5;
-        const embX = -emblemW / 2;
-        const embY = -emblemH / 2;
+        // 4. Emblème en filigrane doré subtil + Yeux expressifs cartoon
+        const emblemW = Math.max(2.4, 4.4 * turnAbs);
+        const emblemH = 18.0;
+        g.fillStyle(0xb45309, 0.28);
+        g.fillRoundedRect(-emblemW * 0.5 - 1.2 * this.turnAngle, -emblemH * 0.5, emblemW, emblemH, 2);
 
-        g.fillStyle(0x92400e, 0.95);
-        g.fillRoundedRect(embX, embY, emblemW, emblemH, 2.4);
+        if (turnAbs > 0.18) {
+            const faceCenterX = 2.5 * this.turnAngle;
+            const eyeSpread = 3.7 * turnAbs;
+            const eyeY = -1.8;
+            const eyeW = Math.max(1.6, 2.7 * turnAbs);
+            const isSurprised = (!this.isGrounded && this.vy > 540) ||
+                (this.isGrounded && this.surfaceType === 'ice' && Math.abs(this.vx) > 105 && Math.sign(this.vx) !== this.facing);
+            const eyeH = isSurprised ? 5.1 : (this.isDashing ? 3.5 : 4.3);
+            const pupilShiftX = 0.65 * this.turnAngle;
+            const pupilShiftY = !this.isGrounded ? Phaser.Math.Clamp(this.vy / 900, -0.9, 1.1) : 0;
 
-        g.fillStyle(0xfef08a, 0.92);
-        const highlightW = Math.max(1.2, emblemW * 0.42);
-        const highlightX = this.turnAngle >= 0 ? embX + emblemW - highlightW - 0.5 : embX + 0.5;
-        g.fillRoundedRect(highlightX, embY + 1, highlightW, emblemH - 2, 1.4);
+            const eyeXs = [faceCenterX - eyeSpread, faceCenterX + eyeSpread];
+            if (this._blinkRemaining > 0 && !this.isDashing && !isSurprised) {
+                g.lineStyle(2.1, 0x18181b, 0.95);
+                eyeXs.forEach((ex) => {
+                    g.beginPath();
+                    g.arc(ex, eyeY + 0.8, Math.max(1.4, eyeW * 0.95), Math.PI * 1.1, Math.PI * 1.9, false);
+                    g.strokePath();
+                });
+            } else {
+                eyeXs.forEach((ex) => {
+                    // Fond blanc ivoire doux + pupille encre brillante
+                    g.fillStyle(0xfffbeb, 0.96);
+                    g.fillEllipse(ex, eyeY, eyeW * 2.15, eyeH * 2.05);
+                    g.lineStyle(1.3, 0x78350f, 0.75);
+                    g.strokeEllipse(ex, eyeY, eyeW * 2.15, eyeH * 2.05);
+
+                    const pW = eyeW * (isSurprised ? 1.15 : 1.42);
+                    const pH = eyeH * (isSurprised ? 1.15 : 1.48);
+                    const px = ex + pupilShiftX;
+                    const py = eyeY + pupilShiftY;
+                    g.fillStyle(0x18181b, 1);
+                    g.fillEllipse(px, py, pW, pH);
+
+                    // Éclat spéculaire vivant dans l'œil
+                    g.fillStyle(0xffffff, 0.95);
+                    g.fillCircle(px - 0.45 * Math.sign(this.turnAngle || 1), py - pH * 0.22, Math.max(0.7, pW * 0.24));
+                });
+
+                // Sourcils déterminés pendant le Dash
+                if (this.isDashing && turnAbs > 0.35) {
+                    g.lineStyle(2.0, 0x18181b, 0.95);
+                    const dir = Math.sign(this.turnAngle || 1);
+                    g.beginPath();
+                    g.moveTo(eyeXs[0] - eyeW * dir, eyeY - eyeH - 1.2);
+                    g.lineTo(eyeXs[0] + eyeW * dir, eyeY - eyeH + 0.5);
+                    g.moveTo(eyeXs[1] - eyeW * dir, eyeY - eyeH + 0.5);
+                    g.lineTo(eyeXs[1] + eyeW * dir, eyeY - eyeH - 1.2);
+                    g.strokePath();
+                }
+            }
+        }
 
         // 5. Reflet spéculaire
         const shimmerShift = Math.sin(this.shimmerPhase) * 2.2;

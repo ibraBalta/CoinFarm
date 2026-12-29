@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { CoinPlayer } from '../entities/CoinPlayer.js';
 import { cgSDK } from '../sdk/crazygames.js';
 import { soundFX } from '../audio/SoundFX.js';
+import { refreshLangFromSDK, t } from '../config/i18n.js';
 
 const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 3));
 const UI_FONT = 'system-ui, -apple-system, sans-serif';
@@ -78,7 +79,7 @@ export class LoadingScene extends Phaser.Scene {
 
         this.barFill = this.add.graphics();
 
-        this.coinWalker = new CoinPlayer(this, this.barX, this.barY - 3);
+        this.coinWalker = new CoinPlayer(this, this.barX, this.barY - 3, { playFootsteps: false });
         this.coinWalker.facing = 1;
         this.coinWalker.turnAngle = 1;
         this.coinWalker.vx = 240;
@@ -94,7 +95,7 @@ export class LoadingScene extends Phaser.Scene {
             resolution: TEXT_RESOLUTION
         }).setOrigin(0.5);
 
-        this.statusText = this.add.text(cx, this.barY + 72, 'LOADING...', {
+        this.statusText = this.add.text(cx, this.barY + 72, t('loading'), {
             fontFamily: UI_FONT,
             fontSize: '12px',
             fontWeight: '800',
@@ -122,14 +123,21 @@ export class LoadingScene extends Phaser.Scene {
             // Poursuit le lancement même si le SDK est indisponible
         }
 
+        refreshLangFromSDK();
+        if (this.statusText?.active) {
+            this.statusText.setText(t('loading'));
+        }
+
         const syncAudioMute = () => {
             const muted = cgSDK.isMuted();
-            this.game.sound.mute = muted;
+            if (this.game?.sound) {
+                this.game.sound.mute = muted;
+            }
             soundFX.syncMute();
         };
 
         syncAudioMute();
-        cgSDK.onSettingsChange(syncAudioMute);
+        this._unsubSdkMute = cgSDK.onSettingsChange(syncAudioMute);
         this.sdkReady = true;
     }
 

@@ -16,6 +16,7 @@ import { LEVEL_15 } from '../../levels/level15.js';
 import { LEVEL_BONUS_1 } from '../../levels/levelBonus1.js';
 import { LEVEL_BONUS_2 } from '../../levels/levelBonus2.js';
 import { LEVEL_BONUS_3 } from '../../levels/levelBonus3.js';
+import { getFloorTitle } from '../../config/i18n.js';
 import {
     normalizeLevelId,
     getFloorOrder,
@@ -57,9 +58,10 @@ export function getAvailableLevelsList(levelsById) {
         .map((id) => {
             const lvl = levelsById[id];
             const prefix = isBonusLevel(id) ? formatFloorLabel(id) : `Lvl ${id}`;
+            const title = !isBonusLevel(id) ? (getFloorTitle(id) || lvl?.name) : lvl?.name;
             return {
                 id,
-                label: lvl?.name ? `${prefix} - ${lvl.name}` : prefix
+                label: title ? `${prefix} - ${title}` : prefix
             };
         });
 }

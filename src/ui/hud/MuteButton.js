@@ -1,4 +1,5 @@
 import { cgSDK } from '../../sdk/crazygames.js';
+import { soundFX } from '../../audio/SoundFX.js';
 
 export class MuteButton {
     constructor(scene, progress, safeInsets = { top: 0, right: 0 }) {
@@ -25,9 +26,12 @@ export class MuteButton {
 
         hitZone.on('pointerdown', () => {
             if (cgSDK.isPlatformMuted()) return;
-            cgSDK.toggleUserMute();
+            const nowMuted = cgSDK.toggleUserMute();
             this.progress.saveMutePreference(cgSDK.userMuted);
             this.refresh();
+            if (!nowMuted) {
+                soundFX.playUiClick(true);
+            }
         });
 
         this.refresh();

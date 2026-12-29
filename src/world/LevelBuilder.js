@@ -1,17 +1,27 @@
+import Phaser from 'phaser';
 import { UpgradeBlock } from '../entities/UpgradeBlock.js';
 import { SlotMachine } from '../entities/SlotMachine.js';
+import { PlinkoGame } from '../entities/PlinkoGame.js';
+import { VipRoom } from '../entities/VipRoom.js';
 import { RecordScreen } from '../ui/RecordScreen.js';
+import { cgSDK } from '../sdk/crazygames.js';
+import { t } from '../config/i18n.js';
+import {
+    UI_FONT,
+    MONO_FONT,
+    getTextResolution,
+    isTouchDeviceType
+} from '../ui/uiTheme.js';
 import {
     getFloorOrder,
     getMaxFloorOrder,
     formatFloorLabel
 } from '../managers/ProgressManager.js';
 
-const TEXT_RESOLUTION = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
-
 export class LevelBuilder {
     constructor(scene) {
         this.scene = scene;
+        this._lastGoalClonePulseAt = 0;
     }
 
     _hash(a, b = 0, c = 0) {
@@ -224,9 +234,10 @@ export class LevelBuilder {
         const s = this.scene;
         const { width, height } = s.scale;
         const theme = level?.theme || {};
-        const topColor = theme.skyTop ?? 0x0b0510;
-        const midColor = theme.skyMid ?? 0x1e0916;
-        const bottomColor = theme.skyBottom ?? 0x331119;
+        let topColor = theme.skyTop ?? 0x0b0510;
+        let midColor = theme.skyMid ?? 0x1e0916;
+        let bottomColor = theme.skyBottom ?? 0x331119;
+        let accentColor = theme.accent ?? 0xfbbf24;
 
         this._ensureBackgroundTextures();
 
@@ -235,7 +246,31 @@ export class LevelBuilder {
             .setOrigin(0, 0).setScrollFactor(0).setDepth(0.4);
         const archesLayer = s.add.tileSprite(0, 0, width, height, 'casino_modern_arches')
             .setOrigin(0, 0).setScrollFactor(0).setDepth(0.8);
+        const dustContainer = s.add.container(0, 0).setScrollFactor(0).setDepth(1.0);
         const frameLayer = s.add.graphics().setScrollFactor(0).setDepth(1.2);
+
+        const motes = [];
+        if (s.textures.exists('particle_soft')) {
+            const moteCount = 14;
+            for (let i = 0; i < moteCount; i++) {
+                const isAccent = i % 3 === 0;
+                const sprite = s.add.image(0, 0, 'particle_soft')
+                    .setTint(isAccent ? accentColor : 0xfef08a)
+                    .setScale(0.22 + (i % 4) * 0.11)
+                    .setAlpha(0.12 + (i % 5) * 0.04);
+                dustContainer.add(sprite);
+                motes.push({
+                    sprite,
+                    isAccent,
+                    seedX: this._hash(i + 1, 13, 7) * 1920,
+                    y: this._hash(i + 1, 29, 3) * Math.max(450, height),
+                    speedY: 9 + (i % 5) * 4.5,
+                    swayAmp: 10 + (i % 4) * 6,
+                    swayPhase: i * 1.1,
+                    parallax: 0.12 + (i % 3) * 0.07
+                });
+            }
+        }
 
         const redrawResponsiveLayers = (w, h) => {
             backdrop.clear();
@@ -253,12 +288,47 @@ export class LevelBuilder {
             frameLayer.fillStyle(0x050208, 0.38).fillRect(0, 0, w, 26).fillRect(0, h - 20, w, 20);
         };
 
+        this._applyBackgroundTheme = (nextLevel) => {
+            const nextTheme = nextLevel?.theme || {};
+            topColor = nextTheme.skyTop ?? 0x0b0510;
+            midColor = nextTheme.skyMid ?? 0x1e0916;
+            bottomColor = nextTheme.skyBottom ?? 0x331119;
+            accentColor = nextTheme.accent ?? 0xfbbf24;
+            motes.forEach((m) => {
+                if (m.isAccent && m.sprite?.active) {
+                    m.sprite.setTint(accentColor);
+                }
+            });
+            redrawResponsiveLayers(s.scale.width, s.scale.height);
+        };
+
         redrawResponsiveLayers(width, height);
 
+        let lastPostTime = s.time.now;
         const onPostUpdate = () => {
-            const camX = s.cameras.main.scrollX;
+            const now = s.time.now;
+            const dtSec = Math.min(0.05, Math.max(0, (now - lastPostTime) / 1000));
+            lastPostTime = now;
+
+            const cam = s.cameras.main;
+            const camX = cam.scrollX;
+            const camY = cam.scrollY;
+            const viewW = Math.max(320, s.scale.width);
+            const viewH = Math.max(240, s.scale.height);
+
             patternLayer.tilePositionX = camX * 0.08;
             archesLayer.tilePositionX = (camX * 0.22) / archesLayer.tileScaleX;
+
+            for (let i = 0; i < motes.length; i++) {
+                const m = motes[i];
+                m.y -= m.speedY * dtSec;
+                if (m.y < -20) m.y += viewH + 40;
+                const sway = Math.sin(now * 0.0011 + m.swayPhase) * m.swayAmp;
+                const rawX = m.seedX - camX * m.parallax + sway;
+                const wrappedX = ((rawX % (viewW + 40)) + (viewW + 40)) % (viewW + 40) - 20;
+                const wrappedY = (((m.y - camY * (m.parallax * 0.5)) % (viewH + 40)) + (viewH + 40)) % (viewH + 40) - 20;
+                m.sprite.setPosition(wrappedX, wrappedY);
+            }
         };
 
         const onResize = (gameSize) => redrawResponsiveLayers(gameSize.width, gameSize.height);
@@ -267,9 +337,14 @@ export class LevelBuilder {
         s.scale.on('resize', onResize);
 
         s.events.once('shutdown', () => {
+            this._applyBackgroundTheme = null;
             s.events.off('postupdate', onPostUpdate);
             s.scale.off('resize', onResize);
         });
+    }
+
+    updateCasinoBackgroundTheme(level) {
+        this._applyBackgroundTheme?.(level);
     }
 
     createCampaignDecor(progress, startDoorsClosed = false) {
@@ -472,14 +547,14 @@ export class LevelBuilder {
         }
 
         const floorDisplay = s.add.text(0, Math.round(plaqueTop + plaqueH * 0.5), formatFloorLabel(floorId), {
-            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+            fontFamily: MONO_FONT,
             fontSize: '11px',
             fontStyle: 'bold',
             color: '#fef08a',
             stroke: '#1e0b05',
             strokeThickness: 2,
             padding: { x: 4, y: 2 },
-            resolution: TEXT_RESOLUTION
+            resolution: getTextResolution(s)
         }).setOrigin(0.5);
 
         cabin.add([cabinBg, floorDisplay]);
@@ -594,19 +669,48 @@ export class LevelBuilder {
             s.recordScreen.updateData(
                 progress.getBestTimeMs(floorId),
                 progress.getCloneGoldPerRun(floorId),
-                progress.getGoldPerRun(floorId)
+                progress.getPlayerRunGold(floorId)
             );
         }
+
+        s.upgradeHintsByBlock = new Map();
+        s.startGateSign = null;
+        s.startGateBeam = null;
+        this._buildOnboardingDecor(hub, floorId, progress);
 
         if (hub.hasStage !== false && hub.entryX != null) {
             const gateTopY = 438;
             const gateBottomY = 580;
             const gateHeight = gateBottomY - gateTopY;
 
+            // Enseigne START ➔ affichée uniquement tant qu'aucune run n'a jamais été terminée
+            if (!progress.hasCompletedAnyRun()) {
+                const signW = 94;
+                const signH = 26;
+                const signX = hub.entryX - 58;
+                const signY = gateTopY - 22;
+                const gateSign = s.add.container(signX, signY);
+                const signBg = s.add.graphics();
+                signBg.fillStyle(0x04130e, 0.94).fillRoundedRect(-signW * 0.5, -signH * 0.5, signW, signH, 7);
+                signBg.lineStyle(1.8, 0x34d399, 0.92).strokeRoundedRect(-signW * 0.5, -signH * 0.5, signW, signH, 7);
+                const signLabel = s.add.text(0, 0, t('startGate'), {
+                    fontFamily: UI_FONT,
+                    fontSize: '12px',
+                    fontStyle: 'bold',
+                    color: '#6ee7b7',
+                    padding: { x: 3, y: 2 },
+                    resolution: getTextResolution(s)
+                }).setOrigin(0.5);
+                gateSign.add([signBg, signLabel]);
+                s.campaignForegroundContainer.add(gateSign);
+                s.startGateSign = gateSign;
+            }
+
             const gateBeam = s.add.graphics();
             gateBeam.fillStyle(0x34d399, 0.16).fillRect(hub.entryX - 8, gateTopY, 16, gateHeight);
             gateBeam.fillStyle(0x6ee7b7, 0.55).fillRect(hub.entryX - 1.5, gateTopY, 3, gateHeight);
             s.campaignForegroundContainer.add(gateBeam);
+            s.startGateBeam = { graphics: gateBeam, x: hub.entryX, topY: gateTopY, bottomY: gateBottomY };
 
             s.tweens.add({
                 targets: gateBeam,
@@ -617,6 +721,378 @@ export class LevelBuilder {
                 ease: 'Sine.easeInOut'
             });
         }
+    }
+
+    _buildOnboardingDecor(hub, floorId, _progress) {
+        const s = this.scene;
+        const textRes = getTextResolution(s);
+        const isTouch = isTouchDeviceType(cgSDK.getDeviceType());
+
+        // Floor 1 : repères de touches muraux au-dessus du RecordScreen
+        if (floorId === 1 && !isTouch && hub.recordScreen) {
+            const plaque = s.add.container(hub.recordScreen.x, 224);
+            const bg = s.add.graphics();
+            const pw = 236;
+            const ph = 74;
+            bg.fillStyle(0x09040c, 0.68).fillRoundedRect(-pw * 0.5, -ph * 0.5, pw, ph, 12);
+            bg.lineStyle(1.5, 0xfbbf24, 0.42).strokeRoundedRect(-pw * 0.5, -ph * 0.5, pw, ph, 12);
+
+            const drawKeycap = (kx, ky, kw, label) => {
+                bg.fillStyle(0x1e293b, 0.92).fillRoundedRect(kx - kw * 0.5, ky - 11, kw, 22, 5);
+                bg.lineStyle(1.2, 0xfbbf24, 0.75).strokeRoundedRect(kx - kw * 0.5, ky - 11, kw, 22, 5);
+                const kt = s.add.text(kx, ky, label, {
+                    fontFamily: MONO_FONT,
+                    fontSize: '11px',
+                    fontStyle: 'bold',
+                    color: '#fef08a',
+                    resolution: textRes
+                }).setOrigin(0.5);
+                plaque.add(kt);
+            };
+
+            plaque.add(bg);
+            drawKeycap(-84, -15, 42, 'A/D');
+            drawKeycap(-34, -15, 42, '◀/▶');
+            const moveLbl = s.add.text(10, -15, t('onboardMove'), {
+                fontFamily: UI_FONT,
+                fontSize: '12px',
+                fontStyle: 'bold',
+                color: '#e2e8f0',
+                resolution: textRes
+            }).setOrigin(0, 0.5);
+
+            drawKeycap(-84, 15, 42, 'W/Z');
+            drawKeycap(-34, 15, 42, ' ▲ ');
+            const jumpLbl = s.add.text(10, 15, t('onboardJump'), {
+                fontFamily: UI_FONT,
+                fontSize: '12px',
+                fontStyle: 'bold',
+                color: '#6ee7b7',
+                resolution: textRes
+            }).setOrigin(0, 0.5);
+
+            plaque.add([moveLbl, jumpLbl]);
+            s.campaignDecorContainer.add(plaque);
+        }
+
+        // Floor 2 (Hub) : commandes du Dash au-dessus du RecordScreen (pas dans le niveau)
+        if (floorId === 2 && hub.recordScreen) {
+            const dashBoard = this._createHubDashBoard(hub.recordScreen.x, 222);
+            s.campaignDecorContainer.add(dashBoard);
+        }
+
+        // Floor 3 (Hub) : double schéma Wall-Jump (1. Zig-Zag entre 2 murs, 2. Boucle sur le même mur)
+        if (floorId === 3 && hub.recordScreen) {
+            const dualBoard = this._createWallJumpDualBoard(hub.recordScreen.x, 214);
+            s.campaignDecorContainer.add(dualBoard);
+        }
+    }
+
+    _createWallJumpDualBoard(x, y) {
+        const s = this.scene;
+        const textRes = getTextResolution(s);
+        const board = s.add.container(x, y);
+        const g = s.add.graphics();
+
+        const totalW = 252;
+        const totalH = 104;
+        g.fillStyle(0x09040c, 0.78).fillRoundedRect(-totalW * 0.5, -totalH * 0.5, totalW, totalH, 12);
+        g.lineStyle(1.5, 0x38bdf8, 0.62).strokeRoundedRect(-totalW * 0.5, -totalH * 0.5, totalW, totalH, 12);
+
+        // Séparateur central vertical
+        g.lineStyle(1, 0x334155, 0.75)
+            .beginPath()
+            .moveTo(0, -totalH * 0.5 + 24)
+            .lineTo(0, totalH * 0.5 - 8)
+            .strokePath();
+
+        // Titre supérieur
+        const title = s.add.text(0, -totalH * 0.5 + 12, t('onboardWallJump'), {
+            fontFamily: UI_FONT,
+            fontSize: '11px',
+            fontStyle: 'bold',
+            color: '#7dd3fc',
+            resolution: textRes
+        }).setOrigin(0.5);
+
+        // --- IMAGE 1 (Gauche) : ZIG-ZAG entre 2 murs ---
+        const c1X = -63;
+        const topW = -18;
+        const botW = 28;
+        g.fillStyle(0x874e28, 0.95)
+            .fillRoundedRect(c1X - 34, topW, 8, botW - topW, 2)
+            .fillRoundedRect(c1X + 26, topW, 8, botW - topW, 2);
+        g.lineStyle(1, 0xfbbf24, 0.45)
+            .strokeRoundedRect(c1X - 34, topW, 8, botW - topW, 2)
+            .strokeRoundedRect(c1X + 26, topW, 8, botW - topW, 2);
+
+        // Trajectoire zig-zag + flèche vers le haut
+        g.lineStyle(2, 0xfef08a, 0.92);
+        g.beginPath()
+            .moveTo(c1X - 24, botW - 4)
+            .lineTo(c1X + 24, 8)
+            .lineTo(c1X - 24, -8)
+            .lineTo(c1X + 10, topW - 2)
+            .strokePath();
+        // Tête de flèche
+        g.fillStyle(0x34d399, 1);
+        g.fillTriangle(c1X + 14, topW - 4, c1X + 5, topW - 5, c1X + 9, topW + 3);
+        g.fillStyle(0xfbbf24, 1).fillCircle(c1X - 24, -8, 3.2).fillCircle(c1X + 24, 8, 3.2);
+
+        const lbl1 = s.add.text(c1X, totalH * 0.5 - 11, t('onboardWallZigzag'), {
+            fontFamily: UI_FONT,
+            fontSize: '9px',
+            fontStyle: 'bold',
+            color: '#e2e8f0',
+            resolution: textRes
+        }).setOrigin(0.5);
+
+        // --- IMAGE 2 (Droite) : BOUCLE SUR LE MÊME MUR pour monter ---
+        const c2X = 63;
+        const wallX = c2X + 22;
+        g.fillStyle(0x6e2b16, 0.98).fillRoundedRect(wallX, topW, 9, botW - topW, 2);
+        g.lineStyle(1, 0xf59e0b, 0.55).strokeRoundedRect(wallX, topW, 9, botW - topW, 2);
+
+        // Deux arcs courbes successifs qui repartent et reviennent sur le MÊME mur pour grimper
+        const drawClimbLoopArc = (yStart, yEnd, bulgeX) => {
+            const steps = 10;
+            g.lineStyle(2, 0x6ee7b7, 0.95);
+            g.beginPath();
+            for (let i = 0; i <= steps; i++) {
+                const u = i / steps;
+                const inv = 1 - u;
+                const ax = inv * inv * (wallX - 2) + 2 * inv * u * (wallX - bulgeX) + u * u * (wallX - 2);
+                const ay = inv * inv * yStart + 2 * inv * u * ((yStart + yEnd) * 0.5 - 3) + u * u * yEnd;
+                if (i === 0) g.moveTo(ax, ay);
+                else g.lineTo(ax, ay);
+            }
+            g.strokePath();
+            // Petite pointe de flèche revenant toucher le mur plus haut
+            g.fillStyle(0xfef08a, 1);
+            g.fillTriangle(wallX - 1, yEnd, wallX - 8, yEnd - 2, wallX - 6, yEnd + 4);
+        };
+
+        drawClimbLoopArc(botW - 4, 5, 38);
+        drawClimbLoopArc(5, topW + 2, 38);
+        g.fillStyle(0xfbbf24, 1).fillCircle(wallX - 2, 5, 3).fillCircle(wallX - 2, topW + 2, 3.4);
+
+        const lbl2 = s.add.text(c2X, totalH * 0.5 - 11, t('onboardWallSame'), {
+            fontFamily: UI_FONT,
+            fontSize: '9px',
+            fontStyle: 'bold',
+            color: '#6ee7b7',
+            resolution: textRes
+        }).setOrigin(0.5);
+
+        board.add([g, title, lbl1, lbl2]);
+        return board;
+    }
+
+    _createHubDashBoard(worldX, worldY) {
+        const s = this.scene;
+        const textRes = getTextResolution(s);
+        const isTouch = isTouchDeviceType(cgSDK.getDeviceType());
+        const sign = s.add.container(worldX, worldY);
+        const g = s.add.graphics();
+
+        const w = 244;
+        const h = 76;
+        g.fillStyle(0x09040c, 0.78).fillRoundedRect(-w * 0.5, -h * 0.5, w, h, 12);
+        g.lineStyle(1.6, 0x34d399, 0.72).strokeRoundedRect(-w * 0.5, -h * 0.5, w, h, 12);
+
+        // Silhouette de pièce en plein Dash avec lignes de vitesse
+        g.lineStyle(2, 0x34d399, 0.68);
+        g.beginPath()
+            .moveTo(46, -18).lineTo(70, -18)
+            .moveTo(38, -10).lineTo(66, -10)
+            .moveTo(48, -2).lineTo(70, -2)
+            .strokePath();
+        g.fillStyle(0x34d399, 0.32).fillCircle(76, -10, 11);
+        g.fillStyle(0xfbbf24, 1).fillCircle(84, -10, 10);
+        g.lineStyle(1.6, 0xfef08a, 0.95).strokeCircle(84, -10, 7.5);
+
+        const title = s.add.text(-30, -15, `${t('onboardDashTitle')} ➔`, {
+            fontFamily: UI_FONT,
+            fontSize: '14px',
+            fontStyle: 'bold',
+            color: '#6ee7b7',
+            resolution: textRes
+        }).setOrigin(0.5);
+
+        const keyStr = isTouch ? t('onboardDashTouch') : `[ ${t('onboardDashKeys')} ]`;
+        g.fillStyle(0x1e293b, 0.94).fillRoundedRect(-104, 4, 208, 24, 6);
+        g.lineStyle(1.2, 0xfbbf24, 0.78).strokeRoundedRect(-104, 4, 208, 24, 6);
+
+        const keysTxt = s.add.text(0, 16, keyStr, {
+            fontFamily: MONO_FONT,
+            fontSize: '11px',
+            fontStyle: 'bold',
+            color: '#fef08a',
+            resolution: textRes
+        }).setOrigin(0.5);
+
+        sign.add([g, title, keysTxt]);
+        return sign;
+    }
+
+    _buildUpgradeBlockHints(level, progress) {
+        const s = this.scene;
+        if (!s.upgradeHintsByBlock) {
+            s.upgradeHintsByBlock = new Map();
+        } else {
+            s.upgradeHintsByBlock.forEach((hint) => {
+                if (hint) {
+                    s.tweens?.killTweensOf([hint, ...(hint.list || [])]);
+                    if (hint.active) hint.destroy();
+                }
+            });
+            s.upgradeHintsByBlock.clear();
+        }
+
+        if (!Array.isArray(s.upgradeBlocks)) return;
+        const textRes = getTextResolution(s);
+
+        // Floor 1 : "▲ JUMP TO UPGRADE" sous chacun des 3 blocs tant qu'il n'a pas été acheté
+        if (level?.id === 1) {
+            s.upgradeBlocks.forEach((ub, idx) => {
+                if (!ub || progress.getUpgradeLevel(ub.upgradeId, 1) > 0) return;
+
+                const baseY = ub.cy + Math.round(ub.boxH * 0.5) + 25;
+                const hintContainer = s.add.container(ub.cx, baseY);
+                const hBg = s.add.graphics();
+                const hintTxt = s.add.text(0, 0, t('onboardHitBelow'), {
+                    fontFamily: UI_FONT,
+                    fontSize: '10px',
+                    fontStyle: 'bold',
+                    color: '#fef08a',
+                    padding: { x: 3, y: 2 },
+                    resolution: textRes
+                }).setOrigin(0.5);
+                const hw = Math.ceil(hintTxt.width + 16);
+                hBg.fillStyle(0x0f172a, 0.88).fillRoundedRect(-hw * 0.5, -12, hw, 24, 7);
+                hBg.lineStyle(1.4, 0x34d399, 0.88).strokeRoundedRect(-hw * 0.5, -12, hw, 24, 7);
+                hintContainer.add([hBg, hintTxt]);
+                s.campaignForegroundContainer.add(hintContainer);
+                s.upgradeHintsByBlock.set(ub, hintContainer);
+
+                s.tweens.add({
+                    targets: hintContainer,
+                    y: baseY - 7,
+                    duration: 540,
+                    delay: idx * 110,
+                    yoyo: true,
+                    repeat: -1,
+                    ease: 'Sine.easeInOut'
+                });
+            });
+        }
+
+        // Floors 2 & 3 : flèche bien visible sur les 2 skills (dash_unlock & walljump_unlock) à l'arrivée
+        s.upgradeBlocks.forEach((ub) => {
+            if (!ub) return;
+            const isSkill = ub.upgradeId === 'dash_unlock' || ub.upgradeId === 'walljump_unlock';
+            if (!isSkill || progress.getUpgradeLevel(ub.upgradeId, level?.id || 1) > 0) return;
+
+            const hw = Math.round(ub.boxW * 0.5);
+            const hh = Math.round(ub.boxH * 0.5);
+            const skillGuide = s.add.container(ub.cx, ub.cy);
+
+            // 1. Halo cyan-or pulsant autour du bloc de skill
+            const aura = s.add.graphics();
+            aura.lineStyle(3.2, 0x38bdf8, 0.95).strokeRoundedRect(-hw - 7, -hh - 7, ub.boxW + 14, ub.boxH + 14, 18);
+            aura.lineStyle(1.5, 0xfef08a, 0.65).strokeRoundedRect(-hw - 10, -hh - 10, ub.boxW + 20, ub.boxH + 20, 20);
+
+            // 2. Grande flèche pointant vers le bas AU-DESSUS du panneau supérieur du skill
+            const topBaseY = -hh - 68;
+            const topPointer = s.add.container(0, topBaseY);
+            const topG = s.add.graphics();
+            const topTxt = s.add.text(0, -10, t('onboardSkillTop'), {
+                fontFamily: UI_FONT,
+                fontSize: '11px',
+                fontStyle: 'bold',
+                color: '#fef08a',
+                padding: { x: 4, y: 2 },
+                resolution: textRes
+            }).setOrigin(0.5);
+            const topW = Math.max(114, Math.ceil(topTxt.width + 20));
+            topG.fillStyle(0x082f49, 0.95).fillRoundedRect(-topW * 0.5, -23, topW, 25, 8);
+            topG.lineStyle(2, 0x38bdf8, 1).strokeRoundedRect(-topW * 0.5, -23, topW, 25, 8);
+            // Flèche pleine pointant vers le bas sur le bloc
+            topG.fillStyle(0xfbbf24, 1);
+            topG.fillRect(-5, 2, 10, 11);
+            topG.fillTriangle(-13, 12, 13, 12, 0, 25);
+            topG.lineStyle(1.5, 0xfef08a, 0.95);
+            topG.strokeTriangle(-13, 12, 13, 12, 0, 25);
+            topPointer.add([topG, topTxt]);
+
+            // 3. Flèche rebondissante EN DESSOUS du bloc pour inviter à sauter dedans
+            const botBaseY = hh + 29;
+            const botPointer = s.add.container(0, botBaseY);
+            const botG = s.add.graphics();
+            const botTxt = s.add.text(0, 6, t('onboardSkillBottom'), {
+                fontFamily: UI_FONT,
+                fontSize: '11px',
+                fontStyle: 'bold',
+                color: '#6ee7b7',
+                padding: { x: 4, y: 2 },
+                resolution: textRes
+            }).setOrigin(0.5);
+            const botW = Math.max(110, Math.ceil(botTxt.width + 20));
+            // Petite pointe de flèche vers le haut
+            botG.fillStyle(0x34d399, 1).fillTriangle(-10, -6, 10, -6, 0, -17);
+            botG.fillStyle(0x064e3b, 0.95).fillRoundedRect(-botW * 0.5, -6, botW, 24, 8);
+            botG.lineStyle(1.8, 0x34d399, 1).strokeRoundedRect(-botW * 0.5, -6, botW, 24, 8);
+            botPointer.add([botG, botTxt]);
+
+            skillGuide.add([aura, topPointer, botPointer]);
+            s.campaignForegroundContainer.add(skillGuide);
+            s.upgradeHintsByBlock.set(ub, skillGuide);
+
+            s.tweens.add({
+                targets: aura,
+                alpha: 0.35,
+                duration: 620,
+                yoyo: true,
+                repeat: -1,
+                ease: 'Sine.easeInOut'
+            });
+            s.tweens.add({
+                targets: topPointer,
+                y: topBaseY + 8,
+                duration: 480,
+                yoyo: true,
+                repeat: -1,
+                ease: 'Sine.easeInOut'
+            });
+            s.tweens.add({
+                targets: botPointer,
+                y: botBaseY - 8,
+                duration: 480,
+                yoyo: true,
+                repeat: -1,
+                ease: 'Sine.easeInOut'
+            });
+        });
+    }
+
+    flashStartGate() {
+        const s = this.scene;
+        const beam = s.startGateBeam;
+        if (!beam) return;
+
+        const flash = s.add.graphics().setDepth(9);
+        const h = beam.bottomY - beam.topY;
+        flash.fillStyle(0x6ee7b7, 0.55).fillRect(beam.x - 18, beam.topY, 36, h);
+        flash.fillStyle(0xffffff, 0.85).fillRect(beam.x - 3, beam.topY, 6, h);
+        s.tweens.add({
+            targets: flash,
+            alpha: 0,
+            duration: 280,
+            ease: 'Quad.easeOut',
+            onComplete: () => {
+                if (flash.active) flash.destroy();
+            }
+        });
     }
 
     setElevatorDoorsClosed(closed, durationMs = 220, onComplete = null) {
@@ -674,11 +1150,19 @@ export class LevelBuilder {
         this._ensureBlockTextures();
         s.activeColliders = [];
         let hasSlotMachine = false;
+        let hasPlinkoGame = false;
+        let hasVipRoom = false;
         const sortedPlatforms = [...(level.platforms || [])].sort((a, b) => (a.z || 0) - (b.z || 0));
 
         sortedPlatforms.forEach((p) => {
             if (p.type === 'slot_bet' || p.type === 'slot_play') {
                 hasSlotMachine = true;
+                s.activeColliders.push(p);
+            } else if (p.type === 'plinko_bet' || p.type === 'plinko_play') {
+                hasPlinkoGame = true;
+                s.activeColliders.push(p);
+            } else if (p.type === 'vip_buy') {
+                hasVipRoom = true;
                 s.activeColliders.push(p);
             } else if (p.type === 'upgrade_block') {
                 const lvlId = p.levelId || level.id || 1;
@@ -722,6 +1206,16 @@ export class LevelBuilder {
 
         if (hasSlotMachine) {
             s.slotMachine = new SlotMachine(s, level, progress);
+        }
+        if (hasPlinkoGame) {
+            s.plinkoGame = new PlinkoGame(s, level, progress);
+        }
+        if (hasVipRoom) {
+            s.vipRoom = new VipRoom(s, level, progress);
+        }
+
+        if (s.isCampaignMap?.(level)) {
+            this._buildUpgradeBlockHints(level, progress);
         }
 
         if (level.goal) {
@@ -1113,20 +1607,121 @@ export class LevelBuilder {
         const s = this.scene;
         s.goalContainer = s.add.container(goal.x, goal.y).setDepth(6);
 
-        const aura = s.add.graphics().fillStyle(0xfbbf24, 0.22).fillCircle(0, 0, 40);
-        const ring = s.add.graphics().lineStyle(4, 0xfbbf24, 1).strokeCircle(0, 0, 30);
-        const innerRing = s.add.graphics().lineStyle(2, 0xfef08a, 0.9).strokeCircle(0, 0, 20);
+        // 1. Halo chaud pulsant
+        const aura = s.add.graphics();
+        aura.fillStyle(0xfbbf24, 0.14).fillCircle(0, 0, 50);
+        aura.fillStyle(0x34d399, 0.12).fillCircle(0, 0, 36);
+        aura.fillStyle(0xfef08a, 0.24).fillCircle(0, 0, 22);
 
-        s.goalContainer.add([aura, ring, innerRing]);
+        // 2. Couronne Art Déco extérieure crantée en rotation lente
+        const outerGear = s.add.graphics();
+        outerGear.lineStyle(3.5, 0xd97706, 0.95).strokeCircle(0, 0, 34);
+        outerGear.lineStyle(2, 0xfef08a, 0.95).strokeCircle(0, 0, 30);
+        const teeth = 8;
+        for (let i = 0; i < teeth; i++) {
+            const a = (i / teeth) * Math.PI * 2;
+            const cos = Math.cos(a);
+            const sin = Math.sin(a);
+            const px = -sin;
+            const py = cos;
+            outerGear.fillStyle(i % 2 === 0 ? 0xfbbf24 : 0x34d399, 0.95);
+            outerGear.beginPath()
+                .moveTo(cos * 31 + px * 4, sin * 31 + py * 4)
+                .lineTo(cos * 40, sin * 40)
+                .lineTo(cos * 31 - px * 4, sin * 31 - py * 4)
+                .closePath()
+                .fillPath();
+        }
+
+        // 3. Anneau filigrane intérieur en contre-rotation
+        const innerFiligree = s.add.graphics();
+        innerFiligree.lineStyle(2, 0x6ee7b7, 0.85).strokeCircle(0, 0, 21);
+        for (let i = 0; i < 4; i++) {
+            const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+            innerFiligree.fillStyle(0xfef08a, 0.95).fillCircle(Math.cos(a) * 21, Math.sin(a) * 21, 2.5);
+        }
+
+        // 4. Étoile centrale Jackpot
+        const starCore = s.add.graphics();
+        starCore.fillStyle(0x0f172a, 0.82).fillCircle(0, 0, 14);
+        starCore.fillStyle(0xfbbf24, 1);
+        starCore.beginPath()
+            .moveTo(0, -11).lineTo(3.2, -3.2)
+            .lineTo(11, 0).lineTo(3.2, 3.2)
+            .lineTo(0, 11).lineTo(-3.2, 3.2)
+            .lineTo(-11, 0).lineTo(-3.2, -3.2)
+            .closePath()
+            .fillPath();
+        starCore.fillStyle(0xffffff, 0.92).fillCircle(0, 0, 2.8);
+
+        s.goalContainer.add([aura, outerGear, innerFiligree, starCore]);
+        s.goalContainer._starCore = starCore;
+
+        // Étincelles ambiantes légères autour du portail (100% compatible Phaser 4 containers)
+        if (s.textures.exists('particle_soft')) {
+            const sparkles = s.add.particles(goal.x, goal.y, 'particle_soft', {
+                speed: { min: 16, max: 44 },
+                scale: { start: 0.38, end: 0 },
+                alpha: { start: 0.78, end: 0 },
+                tint: [0xfef08a, 0xfbbf24, 0x6ee7b7],
+                lifespan: 680,
+                frequency: 185,
+                quantity: 1
+            }).setDepth(5.8);
+            s.levelVisuals.add(sparkles);
+        }
+
         s.tweens.add({
-            targets: [aura, ring],
-            scaleX: 1.1,
-            scaleY: 1.1,
-            alpha: 0.78,
-            duration: 950,
+            targets: outerGear,
+            angle: 360,
+            duration: 9500,
+            repeat: -1,
+            ease: 'Linear'
+        });
+        s.tweens.add({
+            targets: innerFiligree,
+            angle: -360,
+            duration: 6200,
+            repeat: -1,
+            ease: 'Linear'
+        });
+        s.tweens.add({
+            targets: [aura, starCore],
+            scaleX: 1.12,
+            scaleY: 1.12,
+            duration: 850,
             yoyo: true,
             repeat: -1,
             ease: 'Sine.easeInOut'
         });
+    }
+
+    pulseGoalPortal(isClone = false) {
+        const s = this.scene;
+        const goal = s.goalContainer;
+        if (!goal || !goal.active) return;
+
+        const now = s.time.now;
+        if (isClone && now - this._lastGoalClonePulseAt < 180) return;
+        this._lastGoalClonePulseAt = now;
+
+        if (s.textures.exists('fx_ring')) {
+            const ring = s.add.image(goal.x, goal.y, 'fx_ring')
+                .setTint(isClone ? 0x38bdf8 : 0xfbbf24)
+                .setScale(0.14)
+                .setAlpha(isClone ? 0.72 : 0.92)
+                .setDepth(6.5);
+            s.tweens.add({
+                targets: ring,
+                scaleX: isClone ? 0.42 : 0.65,
+                scaleY: isClone ? 0.42 : 0.65,
+                alpha: 0,
+                duration: 260,
+                ease: 'Cubic.easeOut',
+                onComplete: () => {
+                    if (ring.active) ring.destroy();
+                }
+            });
+        }
     }
 }

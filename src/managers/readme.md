@@ -1,4 +1,4 @@
 ```text
 managers/
-└── ProgressManager.js    # Sauvegarde/chargement, or, upgrades, records, replays et bonus slot
+└── ProgressManager.js    # Sauvegarde, or, upgrades, système 3 étoiles, guidage tuto, replays et gains hors-ligne
 ```

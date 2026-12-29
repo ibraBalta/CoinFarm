@@ -1,3 +1,10 @@
+// Keep false during CrazyGames Basic Launch (ads are prohibited in Basic Launch).
+// Flip to true when promoting the game to Full Launch.
+export const FULL_LAUNCH_ADS_ENABLED = false;
+
+const HAPPYTIME_RECORD_COOLDOWN_MS = 60000;
+const HAPPYTIME_MAJOR_COOLDOWN_MS = 15000;
+
 class CrazyGamesManager {
     constructor() {
         this.isEnabled = false;
@@ -5,6 +12,7 @@ class CrazyGamesManager {
         this.userMuted = false;
         this.adblockDetected = false;
         this.isAdPlaying = false;
+        this._lastHappytimeAt = 0;
         this.settingsListeners = new Set();
         this._boundSettingsHandler = (newSettings) => {
             this.notifySettingsChange(newSettings);
@@ -77,12 +85,19 @@ class CrazyGamesManager {
         }
     }
 
-    happytime() {
-        if (!this.isEnabled) return;
+    happytime(isMajor = false) {
+        if (!this.isEnabled) return false;
+        const now = Date.now();
+        const minGap = isMajor ? HAPPYTIME_MAJOR_COOLDOWN_MS : HAPPYTIME_RECORD_COOLDOWN_MS;
+        if (this._lastHappytimeAt > 0 && now - this._lastHappytimeAt < minGap) {
+            return false;
+        }
+        this._lastHappytimeAt = now;
         try {
             window.CrazyGames.SDK.game.happytime();
+            return true;
         } catch {
-            // Ignore SDK call errors
+            return false;
         }
     }
 
@@ -230,8 +245,17 @@ class CrazyGamesManager {
         return this.adblockDetected;
     }
 
+    canOfferRewardedAd() {
+        return Boolean(
+            FULL_LAUNCH_ADS_ENABLED &&
+            this.isEnabled &&
+            !this.adblockDetected &&
+            window.CrazyGames?.SDK?.ad?.requestAd
+        );
+    }
+
     requestAd(type = 'midgame', { onStart, onFinish, onError } = {}) {
-        if (!this.isEnabled || !window.CrazyGames?.SDK?.ad?.requestAd) {
+        if (!FULL_LAUNCH_ADS_ENABLED || !this.isEnabled || !window.CrazyGames?.SDK?.ad?.requestAd) {
             onError?.(new Error('CrazyGames ad module unavailable'));
             return;
         }

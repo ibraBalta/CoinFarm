@@ -1,4 +1,5 @@
 import { cgSDK } from '../../sdk/crazygames.js';
+import { t } from '../../config/i18n.js';
 import {
     UI_FONT,
     TEXT_PAD,
@@ -82,6 +83,35 @@ export class GoldHUD {
         this._wasSlotBonusActive = false;
         this._lastBonusBucket = -1;
 
+        this.plinkoContainer = s.add.container(0, 50).setVisible(false);
+        this.plinkoBg = s.add.graphics();
+        this.plinkoText = s.add.text(12, 14, '', {
+            fontFamily: UI_FONT,
+            fontSize: '13px',
+            fontStyle: 'bold',
+            color: '#7dd3fc',
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
+            resolution: this._textResolution
+        }).setOrigin(0, 0.5);
+        this.plinkoContainer.add([this.plinkoBg, this.plinkoText]);
+        this._wasPlinkoActive = false;
+        this._lastPlinkoBucket = -1;
+
+        this.vipContainer = s.add.container(0, 50).setVisible(false);
+        this.vipBg = s.add.graphics();
+        this.vipText = s.add.text(12, 14, '', {
+            fontFamily: UI_FONT,
+            fontSize: '13px',
+            fontStyle: 'bold',
+            color: '#fef08a',
+            padding: TEXT_PAD,
+            shadow: CRISP_SHADOW,
+            resolution: this._textResolution
+        }).setOrigin(0, 0.5);
+        this.vipContainer.add([this.vipBg, this.vipText]);
+        this._lastVipLevel = -1;
+
         const labelStyle = {
             fontFamily: UI_FONT,
             fontSize: '12px',
@@ -101,9 +131,9 @@ export class GoldHUD {
         };
 
         this.rateLabels = [
-            s.add.text(12, 16, '/ sec', labelStyle).setOrigin(0, 0.5),
-            s.add.text(12, 37, '/ min', labelStyle).setOrigin(0, 0.5),
-            s.add.text(12, 58, '/ hour', labelStyle).setOrigin(0, 0.5)
+            s.add.text(12, 16, t('perSec'), labelStyle).setOrigin(0, 0.5),
+            s.add.text(12, 37, t('perMin'), labelStyle).setOrigin(0, 0.5),
+            s.add.text(12, 58, t('perHour'), labelStyle).setOrigin(0, 0.5)
         ];
 
         this.rateSecText = s.add.text(this._tooltipW - 12, 16, '0', valueStyle).setOrigin(1, 0.5);
@@ -140,10 +170,14 @@ export class GoldHUD {
             this.valueText,
             this.hitZone,
             this.tooltipContainer,
+            this.vipContainer,
+            this.plinkoContainer,
             this.slotBonusContainer
         ]);
 
         this.refreshRates();
+        this.updateVipBadge(true);
+        this.updatePlinkoBadge(true);
         this.updateSlotBonusBadge(true);
     }
 
@@ -412,13 +446,65 @@ export class GoldHUD {
             this.rateSecText,
             this.rateMinText,
             this.rateHourText,
-            this.slotBonusText
+            this.slotBonusText,
+            this.plinkoText,
+            this.vipText
         ].forEach((t) => applyTextResolution(t, nextRes));
 
         this._lastPillW = 0;
         this.setDisplayedGold(displayedGold);
         this.refreshRates();
+        this.updateVipBadge(true);
+        this.updatePlinkoBadge(true);
         this.updateSlotBonusBadge(true);
+    }
+
+    _syncBonusBadgeLayout() {
+        const vipVisible = Boolean(this.vipContainer?.visible);
+        const plinkoVisible = Boolean(this.plinkoContainer?.visible);
+        const slotVisible = Boolean(this.slotBonusContainer?.visible);
+        let nextY = 50;
+        if (vipVisible) {
+            this.vipContainer.setPosition(0, nextY);
+            nextY += 32;
+        }
+        if (plinkoVisible) {
+            this.plinkoContainer.setPosition(0, nextY);
+            nextY += 32;
+        }
+        if (slotVisible) {
+            this.slotBonusContainer.setPosition(0, nextY);
+            nextY += 32;
+        }
+        if (this.tooltipContainer) {
+            this.tooltipContainer.setY(nextY + 2);
+        }
+    }
+
+    updateVipBadge(force = false) {
+        if (!this.vipContainer?.active) return;
+        const vipLv = this.progress.vipLevel || 0;
+        if (!force && vipLv === this._lastVipLevel) return;
+        this._lastVipLevel = vipLv;
+
+        if (vipLv <= 0) {
+            this.vipContainer.setVisible(false);
+            this._syncBonusBadgeLayout();
+            return;
+        }
+
+        const mult = this.progress.getVipGoldMultiplier?.() || 1;
+        this.vipText.setText(`★ VIP ${vipLv}  ×${mult}`);
+        this.vipText.setColor('#fef08a');
+        const badgeW = Math.ceil(this.vipText.width + 24);
+        const badgeH = 28;
+
+        this.vipBg.clear();
+        this.vipBg.fillStyle(0x21091f, 0.94).fillRoundedRect(0, 0, badgeW, badgeH, 10);
+        this.vipBg.lineStyle(1.5, 0xfbbf24, 0.95).strokeRoundedRect(0, 0, badgeW, badgeH, 10);
+
+        this.vipContainer.setVisible(true);
+        this._syncBonusBadgeLayout();
     }
 
     updateSlotBonusBadge(force = false) {
@@ -433,7 +519,7 @@ export class GoldHUD {
 
         if (!isActive) {
             this.slotBonusContainer.setVisible(false);
-            if (this.tooltipContainer) this.tooltipContainer.setY(52);
+            this._syncBonusBadgeLayout();
             if (this._wasSlotBonusActive) {
                 this._wasSlotBonusActive = false;
                 this.scene.refreshAllUI?.();
@@ -448,7 +534,7 @@ export class GoldHUD {
         const timerStr = `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
         const bonusPct = Math.round(this.progress.slotBonusAdd * 100);
 
-        this.slotBonusText.setText(`★ +${bonusPct}%  ${timerStr}`);
+        this.slotBonusText.setText(t('slotHudBadge', { pct: bonusPct, time: timerStr }));
         const badgeW = Math.ceil(this.slotBonusText.width + 24);
         const badgeH = 28;
 
@@ -456,9 +542,48 @@ export class GoldHUD {
         this.slotBonusBg.fillStyle(0x091612, 0.92).fillRoundedRect(0, 0, badgeW, badgeH, 10);
         this.slotBonusBg.lineStyle(1.5, 0x34d399, 0.95).strokeRoundedRect(0, 0, badgeW, badgeH, 10);
 
-        this.slotBonusContainer.setPosition(0, 50);
         this.slotBonusContainer.setVisible(true);
-        if (this.tooltipContainer) this.tooltipContainer.setY(84);
+        this._syncBonusBadgeLayout();
+    }
+
+    updatePlinkoBadge(force = false) {
+        if (!this.plinkoContainer?.active) return;
+        const now = Date.now();
+        const bucket = Math.floor(now / 1000);
+        if (!force && bucket === this._lastPlinkoBucket) return;
+        this._lastPlinkoBucket = bucket;
+
+        const remMs = this.progress.getPlinkoRemainingMs?.(now) || 0;
+        const isActive = this.progress.isPlinkoActive?.(now) && remMs > 0;
+
+        if (!isActive) {
+            this.plinkoContainer.setVisible(false);
+            this._syncBonusBadgeLayout();
+            if (this._wasPlinkoActive) {
+                this._wasPlinkoActive = false;
+                this.scene.refreshAllUI?.();
+            }
+            return;
+        }
+
+        this._wasPlinkoActive = true;
+        const totalSec = Math.max(0, Math.ceil(remMs / 1000));
+        const m = Math.floor(totalSec / 60);
+        const sec = totalSec % 60;
+        const timerStr = `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+        const mult = this.progress.getPlinkoMultiplier(now);
+
+        this.plinkoText.setText(t('plinkoHudBadge', { mult, time: timerStr }));
+        this.plinkoText.setColor('#7dd3fc');
+        const badgeW = Math.ceil(this.plinkoText.width + 24);
+        const badgeH = 28;
+
+        this.plinkoBg.clear();
+        this.plinkoBg.fillStyle(0x071526, 0.92).fillRoundedRect(0, 0, badgeW, badgeH, 10);
+        this.plinkoBg.lineStyle(1.5, 0x38bdf8, 0.95).strokeRoundedRect(0, 0, badgeW, badgeH, 10);
+
+        this.plinkoContainer.setVisible(true);
+        this._syncBonusBadgeLayout();
     }
 
     destroy() {

@@ -82,8 +82,11 @@ export class CloneController {
             const clone = s.clones[i];
             if (!clone.activeRun) continue;
 
-            clone.update(dtMs, s.activeColliders, () => {
+            clone.update(dtMs, s.activeColliders, (_endX, _endY, isVisibleOnScreen) => {
                 totalFrameGain += cloneReward;
+                if (isVisibleOnScreen) {
+                    s.builder?.pulseGoalPortal?.(true);
+                }
             });
         }
 

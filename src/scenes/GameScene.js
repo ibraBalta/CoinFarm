@@ -2,13 +2,15 @@ import Phaser from 'phaser';
 import { CoinPlayer } from '../entities/CoinPlayer.js';
 import { cgSDK } from '../sdk/crazygames.js';
 import { soundFX } from '../audio/SoundFX.js';
+import { t } from '../config/i18n.js';
 import {
     ProgressManager,
     MAX_AVAILABLE_LEVEL,
     getFirstClearBonus,
     normalizeLevelId,
     getFloorOrder,
-    formatFloorLabel
+    formatFloorLabel,
+    evaluateStarsForTime
 } from '../managers/ProgressManager.js';
 import { LevelBuilder } from '../world/LevelBuilder.js';
 import { GameHUD } from '../ui/GameHUD.js';
@@ -37,6 +39,8 @@ export class GameScene extends Phaser.Scene {
         this.upgradeBlocks = [];
         this.upgradeBlockByPlatform = new Map();
         this.slotMachine = null;
+        this.plinkoGame = null;
+        this.vipRoom = null;
         this.clones = [];
         this.progress = new ProgressManager();
         this.runTracker = new RunTracker();
@@ -98,6 +102,12 @@ export class GameScene extends Phaser.Scene {
     create() {
         const level = this.currentLevelData;
         this.progress.load();
+        if (normalizeLevelId(level.id) !== 1 && this.progress.isFloorMaxed(1)) {
+            this.progress.markFloor1ElevatorGuided();
+        }
+        if (normalizeLevelId(level.id) === 'bonus_1' && this.progress.isFloorMaxed(4)) {
+            this.progress.markBonus1GuidedDone();
+        }
         this.builder = new LevelBuilder(this);
 
         this.physics.world.setBounds(0, -500, level.worldWidth, level.worldHeight + 700);
@@ -111,6 +121,8 @@ export class GameScene extends Phaser.Scene {
         this.upgradeBlocks = [];
         this.upgradeBlockByPlatform = new Map();
         this.slotMachine = null;
+        this.plinkoGame = null;
+        this.vipRoom = null;
         this.clones = [];
         this.goalContainer = null;
         this.recordScreen = null;
@@ -133,6 +145,12 @@ export class GameScene extends Phaser.Scene {
         this.hud = new GameHUD(this, this.progress);
         this.refreshAllUI();
         this.setupInputs();
+
+        soundFX.startMusic(false, level.id);
+        const offlineData = this.progress.consumeOfflineEarnings();
+        if (offlineData) {
+            this.hud.showOfflineEarnings?.(offlineData);
+        }
 
         cgSDK.setGameContext({ level: level.id });
 
@@ -182,6 +200,10 @@ export class GameScene extends Phaser.Scene {
         this.clearWorldFx();
         this.slotMachine?.destroy();
         this.slotMachine = null;
+        this.plinkoGame?.destroy();
+        this.plinkoGame = null;
+        this.vipRoom?.destroy();
+        this.vipRoom = null;
         this.hud?.destroy();
         if (this.unsubscribeSettings) {
             this.unsubscribeSettings();
@@ -244,7 +266,16 @@ export class GameScene extends Phaser.Scene {
     updateCameraFollow(dtMs) { this.cameraController.updateFollow(dtMs); }
     isPlayerInsideElevator() { return this.elevatorController.isPlayerInside(); }
     updateElevatorProximity() { return this.elevatorController.updateProximity(); }
-    travelToLevelFloor(floorId) { this.elevatorController.travelToFloor(floorId); }
+    travelToLevelFloor(floorId) {
+        const targetId = normalizeLevelId(floorId);
+        if (this.currentLevelId === 1 && targetId !== 1) {
+            this.progress.markFloor1ElevatorGuided();
+        }
+        if (targetId === 'bonus_1' && this.progress.isFloorMaxed(4)) {
+            this.progress.markBonus1GuidedDone();
+        }
+        this.elevatorController.travelToFloor(floorId);
+    }
     syncClones(resetSchedule = true) { this.cloneController.sync(resetSchedule); }
     updateClones(dtMs) { this.cloneController.update(dtMs); }
     getAvailableLevels() { return getAvailableLevelsList(this.levelsById); }
@@ -274,13 +305,30 @@ export class GameScene extends Phaser.Scene {
             const lvl = this.progress.getUpgradeLevel(ub.upgradeId, ub.levelId);
             ub.refreshInfo?.(lvl, this.progress.gold);
         });
+        if (this.isCampaignMap() && this.builder?._buildUpgradeBlockHints) {
+            let hintsMismatch = false;
+            const lvlId = this.currentLevelId;
+            (this.upgradeBlocks || []).forEach((ub) => {
+                if (!ub) return;
+                const isSkill = ub.upgradeId === 'dash_unlock' || ub.upgradeId === 'walljump_unlock';
+                const shouldHaveHint = (lvlId === 1 || isSkill)
+                    && this.progress.getUpgradeLevel(ub.upgradeId, lvlId) === 0;
+                const hasHint = Boolean(this.upgradeHintsByBlock?.get(ub)?.active);
+                if (shouldHaveHint !== hasHint) hintsMismatch = true;
+            });
+            if (hintsMismatch) {
+                this.builder._buildUpgradeBlockHints(this.currentLevelData, this.progress);
+            }
+        }
         this.slotMachine?.refreshAffordability?.(this.progress.gold);
+        this.plinkoGame?.refreshAffordability?.(this.progress.gold);
+        this.vipRoom?.refreshAffordability?.(this.progress.gold);
         if (this.recordScreen) {
             const lvlId = this.currentLevelId;
             this.recordScreen.updateData?.(
                 this.progress.getBestTimeMs(lvlId),
                 this.progress.getCloneGoldPerRun(lvlId),
-                this.progress.getGoldPerRun(lvlId)
+                this.progress.getPlayerRunGold(lvlId)
             );
         }
     }
@@ -332,6 +380,12 @@ export class GameScene extends Phaser.Scene {
         const entrancePos = this.getLevelEntrancePosition(targetLevel);
 
         if (targetId !== this.currentLevelId) {
+            if (this.currentLevelId === 1 && targetId !== 1) {
+                this.progress.markFloor1ElevatorGuided();
+            }
+            if (targetId === 'bonus_1' && this.progress.isFloorMaxed(4)) {
+                this.progress.markBonus1GuidedDone();
+            }
             this.progress.snapshotLevelCloneTimers(this.currentLevelId, this.clones);
             this.currentLevelData = targetLevel;
             this.physics.world.setBounds(0, -500, targetLevel.worldWidth, targetLevel.worldHeight + 700);
@@ -345,6 +399,10 @@ export class GameScene extends Phaser.Scene {
             this.upgradeBlockByPlatform.clear();
             this.slotMachine?.destroy();
             this.slotMachine = null;
+            this.plinkoGame?.destroy();
+            this.plinkoGame = null;
+            this.vipRoom?.destroy();
+            this.vipRoom = null;
 
             if (this.goalContainer) {
                 this.goalContainer.destroy();
@@ -355,9 +413,11 @@ export class GameScene extends Phaser.Scene {
                 this.recordScreen = null;
             }
 
+            this.builder.updateCasinoBackgroundTheme?.(targetLevel);
             this.builder.createCampaignDecor(this.progress, false);
             this.builder.buildLevelEntities(targetLevel, this.progress);
             this.syncClones(true);
+            soundFX.setMusicTrackForFloor(targetLevel.id);
             cgSDK.setGameContext({ level: targetLevel.id });
         }
 
@@ -386,6 +446,7 @@ export class GameScene extends Phaser.Scene {
     maxCurrentLevel() {
         const levelId = this.currentLevelId;
         this.progress.maxLevelUpgrades(levelId, this.getLevelUpgradeIds(this.currentLevelData));
+        this.vipRoom?.resetVisualState?.();
         this.player?.unlockAbility('dash', this.progress.hasDash);
         this.player?.unlockAbility('wallJump', this.progress.hasWallJump);
         this.syncClones(false);
@@ -405,6 +466,7 @@ export class GameScene extends Phaser.Scene {
         });
 
         this.progress.maxAllLevelsUpgrades(extraUpgradeIdsByLevel);
+        this.vipRoom?.resetVisualState?.();
         this.player?.unlockAbility('dash', this.progress.hasDash);
         this.player?.unlockAbility('wallJump', this.progress.hasWallJump);
         this.syncClones(false);
@@ -443,11 +505,19 @@ export class GameScene extends Phaser.Scene {
     }
 
     resetAfterLevel5() {
+        this.resetAfterLevel(5);
+    }
+
+    resetAfterLevel10() {
+        this.resetAfterLevel(10);
+    }
+
+    resetAfterLevel(maxKeptLevel = 5) {
         const wasRidingElevator = this.isRidingElevator;
-        this.progress.resetProgressKeepLevelsAndSkills(5);
+        this.progress.resetProgressKeepLevelsAndSkills(maxKeptLevel);
         this.cancelPendingActions();
 
-        const safeLevelId = (getFloorOrder(this.currentLevelId) > getFloorOrder(5) && !this.progress.isLevelUnlocked(this.currentLevelId))
+        const safeLevelId = (getFloorOrder(this.currentLevelId) > getFloorOrder(maxKeptLevel) && !this.progress.isLevelUnlocked(this.currentLevelId))
             ? this.progress.unlockedLevel
             : this.currentLevelId;
 
@@ -469,7 +539,11 @@ export class GameScene extends Phaser.Scene {
         this.syncClones(true);
         this.respawnPlayer(false);
         this.slotMachine?.resetVisualState?.();
+        this.plinkoGame?.resetVisualState?.();
+        this.vipRoom?.resetVisualState?.();
         this.hud?.goldHUD?.updateSlotBonusBadge?.(true);
+        this.hud?.goldHUD?.updatePlinkoBadge?.(true);
+        this.hud?.goldHUD?.updateVipBadge?.(true);
         this.refreshAllUI();
         this.refreshWorldDisplays();
         cgSDK.gameplayStart();
@@ -494,7 +568,11 @@ export class GameScene extends Phaser.Scene {
         this.syncClones(true);
         this.respawnPlayer(false);
         this.slotMachine?.resetVisualState?.();
+        this.plinkoGame?.resetVisualState?.();
+        this.vipRoom?.resetVisualState?.();
         this.hud?.goldHUD?.updateSlotBonusBadge?.(true);
+        this.hud?.goldHUD?.updatePlinkoBadge?.(true);
+        this.hud?.goldHUD?.updateVipBadge?.(true);
         this.refreshAllUI();
         this.refreshWorldDisplays();
 
@@ -542,7 +620,11 @@ export class GameScene extends Phaser.Scene {
         this.syncClones(true);
         this.respawnPlayer(false);
         this.slotMachine?.resetVisualState?.();
+        this.plinkoGame?.resetVisualState?.();
+        this.vipRoom?.resetVisualState?.();
         this.hud?.goldHUD?.updateSlotBonusBadge?.(true);
+        this.hud?.goldHUD?.updatePlinkoBadge?.(true);
+        this.hud?.goldHUD?.updateVipBadge?.(true);
         this.refreshAllUI();
         this.refreshWorldDisplays();
 
@@ -563,6 +645,10 @@ export class GameScene extends Phaser.Scene {
         this.upgradeBlockByPlatform.clear();
         this.slotMachine?.destroy();
         this.slotMachine = null;
+        this.plinkoGame?.destroy();
+        this.plinkoGame = null;
+        this.vipRoom?.destroy();
+        this.vipRoom = null;
 
         if (this.goalContainer) {
             this.goalContainer.destroy();
@@ -604,11 +690,30 @@ export class GameScene extends Phaser.Scene {
         if (this.slotMachine?.handleBlockHitFromBelow(platformData)) {
             return;
         }
+        if (this.plinkoGame?.handleBlockHitFromBelow(platformData)) {
+            return;
+        }
+        if (this.vipRoom?.handleBlockHitFromBelow(platformData)) {
+            return;
+        }
         const ub = this.upgradeBlockByPlatform.get(platformData);
         if (!ub) return;
 
         ub.tryHitFromBelow(this.progress.gold, (cost, nextLevel) => {
             this.progress.applyUpgrade(ub.upgradeId, cost, nextLevel, ub.levelId);
+            const blockHint = this.upgradeHintsByBlock?.get?.(ub);
+            if (blockHint?.active) {
+                this.upgradeHintsByBlock.delete(ub);
+                const tweenTargets = [blockHint, ...(blockHint.list || [])];
+                this.tweens.killTweensOf(tweenTargets);
+                this.tweens.add({
+                    targets: blockHint,
+                    alpha: 0,
+                    y: blockHint.y - 10,
+                    duration: 220,
+                    onComplete: () => { if (blockHint.active) blockHint.destroy(); }
+                });
+            }
             if (ub.upgradeId === 'clone_count') {
                 this.syncClones(false);
             } else if (ub.upgradeId === 'dash_unlock') {
@@ -617,7 +722,53 @@ export class GameScene extends Phaser.Scene {
                 this.player.unlockAbility('wallJump', this.progress.hasWallJump);
             }
             this.refreshAllUI();
+
+            if (this.progress.checkAndMarkFloorNewlyMaxed(this.currentLevelId, this.getLevelUpgradeIds(this.currentLevelData))) {
+                this.celebrateFloorMaxed();
+            }
         });
+    }
+
+    celebrateFloorMaxed() {
+        const floorLbl = formatFloorLabel(this.currentLevelId);
+        cgSDK.happytime(true);
+        soundFX.playFloorMaxed();
+        this.cameras.main.shake(260, 0.01);
+
+        // Onde de choc + pluie d'étincelles en cascade sur tous les blocs d'upgrade du hub
+        const blocks = Array.isArray(this.upgradeBlocks) ? this.upgradeBlocks : [];
+        blocks.forEach((b, idx) => {
+            this.time.delayedCall(idx * 85, () => {
+                if (!b?.root?.active) return;
+                b.playBumpAnimation?.(true);
+                b._spawnBlockSparks?.(0xfbbf24, 20);
+                this.spawnFinishShockwave(b.cx, b.cy, idx === Math.floor(blocks.length * 0.5));
+            });
+        });
+
+        const bannerX = blocks.length > 0
+            ? Math.round(blocks.reduce((acc, b) => acc + b.cx, 0) / blocks.length)
+            : (this.player?.x || 560);
+        const bannerY = 195;
+
+        this.spawnCelebrationText(
+            bannerX,
+            bannerY,
+            t('floorMaxedBanner', { floor: floorLbl }),
+            '#fef08a',
+            1950,
+            46,
+            { fontSize: '28px', strokeThickness: 6, pop: true, clampToCamera: true }
+        );
+        this.spawnCelebrationText(
+            bannerX,
+            bannerY + 34,
+            t('floorMaxedSub'),
+            '#ddd6fe',
+            1850,
+            38,
+            { fontSize: '15px', strokeThickness: 4, delay: 90, pop: true, clampToCamera: true }
+        );
     }
 
     checkGoalOverlap() {
@@ -643,6 +794,7 @@ export class GameScene extends Phaser.Scene {
         const hasStage = Boolean(hub?.hasStage !== false && hub?.entryX != null);
         const wasInCampaignLevel = this.isCampaignMap() && hasStage && (this.inLevel || this.player.x >= hub.entryX - 40);
         this.runTracker.reset();
+        soundFX.setMusicIntensity(false);
         this.hud.syncVisibility();
 
         soundFX.playHurt();
@@ -673,8 +825,7 @@ export class GameScene extends Phaser.Scene {
 
         const campaign = this.isCampaignMap();
         const { finalTimeMs, recording } = this.runTracker.finalizeAndReset(this.player, campaign);
-
-        cgSDK.gameplayStop();
+        soundFX.setMusicIntensity(false);
 
         const goal = this.currentLevelData.goal;
         const fxX = goal ? goal.x : this.player.x;
@@ -685,35 +836,71 @@ export class GameScene extends Phaser.Scene {
         let earnedGold = 0;
         let firstClearBonus = 0;
         let prevBestMs = null;
+        let starsInfo = null;
+        let isNewStar = false;
+        let newlyUnlockedFloorId = null;
+        let newlyUnlockedBonusId = null;
         const startGold = this.progress.gold;
 
         if (campaign) {
             const completedLevelId = this.currentLevelId;
             prevBestMs = this.progress.getBestTimeMs(completedLevelId);
+            const prevStars = evaluateStarsForTime(completedLevelId, prevBestMs)?.stars || 0;
             isFirstClear = this.progress.markLevelCompleted(completedLevelId);
+
+            // L'enseigne START ➔ disparaît définitivement dès la toute première run finie
+            if (this.startGateSign?.active) {
+                const sign = this.startGateSign;
+                this.startGateSign = null;
+                this.tweens.add({
+                    targets: sign,
+                    alpha: 0,
+                    duration: 260,
+                    onComplete: () => { if (sign.active) sign.destroy(); }
+                });
+            }
+
+            if (isFirstClear && typeof completedLevelId === 'number' && completedLevelId >= 5) {
+                if (completedLevelId < MAX_AVAILABLE_LEVEL) {
+                    newlyUnlockedFloorId = completedLevelId + 1;
+                }
+                if (completedLevelId === 5) newlyUnlockedBonusId = 'bonus_2';
+                else if (completedLevelId === 10) newlyUnlockedBonusId = 'bonus_3';
+            }
 
             const completedStandardCount = this.progress.completedLevels.filter((id) => typeof id === 'number').length;
             const pct = Math.min(100, Math.round((completedStandardCount / MAX_AVAILABLE_LEVEL) * 100));
             cgSDK.reportGameCompletedPercentage(pct);
 
             isNewRecord = this.progress.tryUpdateRecord(completedLevelId, finalTimeMs, recording);
+            starsInfo = evaluateStarsForTime(completedLevelId, finalTimeMs);
+            isNewStar = Boolean(starsInfo && starsInfo.stars > prevStars);
+
             if (isNewRecord) {
                 this.syncClones(true);
                 this.recordScreen?.flashNewRecord();
             }
 
-            earnedGold = this.progress.getGoldPerRun(completedLevelId);
+            earnedGold = this.progress.getPlayerRunGold(completedLevelId);
             firstClearBonus = isFirstClear ? getFirstClearBonus(completedLevelId) : 0;
             this.addGold(earnedGold + firstClearBonus, false, true);
         }
 
+        const plinkoMult = this.progress.getPlinkoMultiplier();
         if (goal) {
-            this.worldEffects.spawnWinBurst(goal.x, goal.y, isFirstClear);
+            this.worldEffects.spawnWinBurst(goal.x, goal.y, isFirstClear || plinkoMult >= 100);
+            this.builder?.pulseGoalPortal?.(false);
         }
-        this.spawnFinishShockwave(fxX, fxY, isFirstClear);
+        this.spawnFinishShockwave(fxX, fxY, isFirstClear || plinkoMult >= 100);
 
         if (campaign) {
-            this.hud?.playLevelFinishCoins(fxX, fxY, { isFirstClear, startGold });
+            if (plinkoMult > 1) {
+                this.spawnCelebrationText(fxX, fxY - 46, `×${plinkoMult}!`, '#7dd3fc', 950, 62);
+                if (plinkoMult >= 100) {
+                    this.cameras.main.shake(plinkoMult >= 250 ? 220 : 140, plinkoMult >= 250 ? 0.008 : 0.005);
+                }
+            }
+            this.hud?.playLevelFinishCoins(fxX, fxY, { isFirstClear: isFirstClear || plinkoMult >= 60, startGold });
             this.hud?.showRunSummary({
                 finalTimeMs,
                 prevBestMs,
@@ -721,12 +908,22 @@ export class GameScene extends Phaser.Scene {
                 firstClearBonus,
                 isFirstClear,
                 isNewRecord,
-                slotMultiplier: this.progress.getSlotGoldMultiplier()
+                starsInfo,
+                isNewStar,
+                slotMultiplier: this.progress.getSlotGoldMultiplier(),
+                plinkoMultiplier: plinkoMult
             });
+
+            if (newlyUnlockedFloorId !== null) {
+                this.hud?.scheduleFloorUnlockedAnnouncement?.(newlyUnlockedFloorId, newlyUnlockedBonusId, 1150);
+            }
         }
 
-        if (isNewRecord || isFirstClear) {
-            cgSDK.happytime();
+        if (isFirstClear) {
+            cgSDK.happytime(true);
+            soundFX.playNewRecord();
+        } else if (isNewRecord) {
+            cgSDK.happytime(false);
             soundFX.playNewRecord();
         } else {
             soundFX.playWin();
@@ -738,12 +935,12 @@ export class GameScene extends Phaser.Scene {
             this._pendingActionTimer = null;
             this.respawnPlayer(campaign);
             this.levelCompleted = false;
-            cgSDK.gameplayStart();
         });
     }
 
     respawnPlayer(atLevelEntrance = false) {
         this.runTracker.reset();
+        soundFX.setMusicIntensity(false);
         this.hud.syncVisibility();
 
         const hub = this.currentLevelData.hub;
@@ -766,8 +963,14 @@ export class GameScene extends Phaser.Scene {
             onEnter: () => {
                 this.hud.setTimerMs(0);
                 this.hud.syncVisibility();
+                soundFX.playRunStart();
+                soundFX.setMusicIntensity(true);
+                this.builder?.flashStartGate?.();
             },
-            onExit: () => this.hud.syncVisibility(),
+            onExit: () => {
+                soundFX.setMusicIntensity(false);
+                this.hud.syncVisibility();
+            },
             onTick: (ms) => this.hud.setTimerMs(ms)
         });
     }
@@ -782,7 +985,10 @@ export class GameScene extends Phaser.Scene {
 
         this.updateClones(clampedDelta);
         this.slotMachine?.update(clampedDelta);
+        this.plinkoGame?.update(clampedDelta);
+        this.vipRoom?.update(clampedDelta);
         this.hud?.goldHUD?.updateSlotBonusBadge?.();
+        this.hud?.goldHUD?.updatePlinkoBadge?.();
         if (this.isDead || this.levelCompleted || this.isRidingElevator) return;
 
         this.hud.updateTouchInputState();
