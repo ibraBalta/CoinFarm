@@ -309,6 +309,16 @@ export class ElevatorPanel {
             return;
         }
 
+        if (guideHighlight) {
+            btnBg.fillStyle(0xfbbf24, 0.16).fillRoundedRect(-2, -2, btnW + 4, btnH + 4, r + 2);
+            btnBg.fillStyle(hovered ? 0x263a59 : 0x1b2b45, 0.98).fillRoundedRect(0, 0, btnW, btnH, r);
+            btnBg.lineStyle(2.2, 0xfbbf24, 1).strokeRoundedRect(0, 0, btnW, btnH, r);
+            btnBg.fillStyle(0xfef08a, 1).fillCircle(12, btnH * 0.5, 3.6);
+            label.setX(23).setColor('#fef08a');
+            this._drawFloorPrestige(slot);
+            return;
+        }
+
         const borderCol = hovered ? 0x34d399 : (isMaxed ? 0xa78bfa : 0x334155);
         btnBg.fillStyle(hovered ? 0x1f304a : 0x142033, 0.92).fillRoundedRect(0, 0, btnW, btnH, r);
         btnBg.lineStyle(hovered ? 1.5 : 1, borderCol, hovered ? 0.9 : 0.78)
@@ -492,10 +502,9 @@ export class ElevatorPanel {
             const starsObj = (!isBonus && unlocked) ? this.progress.getLevelStars?.(floorId) : null;
             const starsCount = starsObj?.stars || 0;
             const showStars = Boolean(hasBestTime || starsCount > 0);
-            const guideHighlight = floorId === 'bonus_1'
-                && unlocked
-                && !isCurrent
-                && Boolean(this.progress.shouldGuideToBonus1?.(currentFloor));
+            const guideBonus1 = floorId === 'bonus_1' && Boolean(this.progress.shouldGuideToBonus1?.(currentFloor));
+            const guideFloor2 = floorId === 2 && Boolean(this.progress.shouldGuideToElevatorFromFloor1?.(currentFloor));
+            const guideHighlight = unlocked && !isCurrent && (guideBonus1 || guideFloor2);
 
             let nextState = 'unlocked';
             if (!exists) nextState = 'missing';
@@ -573,8 +582,10 @@ export class ElevatorPanel {
 
         if (justOpened) {
             const currentFloor = this.scene.currentLevelData?.id || 1;
-            const forceBonus1Page = Boolean(this.progress.shouldGuideToBonus1?.(currentFloor));
-            this.page = forceBonus1Page ? 0 : getPageForLevel(currentFloor);
+            const forcePage0 =
+                Boolean(this.progress.shouldGuideToBonus1?.(currentFloor)) ||
+                Boolean(this.progress.shouldGuideToElevatorFromFloor1?.(currentFloor));
+            this.page = forcePage0 ? 0 : getPageForLevel(currentFloor);
             this.layout(this.scene.scale.width, this.scene.scale.height, this._safeInsets);
         } else if (justClosed) {
             if (this.container) this.scene.tweens.killTweensOf(this.container);

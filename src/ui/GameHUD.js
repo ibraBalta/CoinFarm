@@ -73,12 +73,16 @@ export class GameHUD {
         this.goldRewardFX.playLevelFinishCoins(worldX, worldY, opts);
     }
 
+    playOfflineClaimCoins(screenX, screenY, opts) {
+        this.goldRewardFX.playOfflineClaimCoins(screenX, screenY, opts);
+    }
+
     showRunSummary(summaryData) {
         this.runSummaryBanner?.show(summaryData);
     }
 
-    showOfflineEarnings(offlineData) {
-        this.offlineEarningsBanner?.show(offlineData);
+    showOfflineEarnings(offlineData, callbacks) {
+        this.offlineEarningsBanner?.show(offlineData, callbacks);
     }
 
     scheduleFloorUnlockedAnnouncement(nextFloorId, bonusId = null, delayMs = 1150) {
@@ -98,8 +102,11 @@ export class GameHUD {
         const container = s.add.container(cx, cy).setScrollFactor(0).setDepth(67);
         this._unlockBanner = container;
 
-        const titleStr = t('floorUnlockedTitle', { floor: formatFloorLabel(nextFloorId) });
-        const subStr = bonusId
+        const bonusOnly = nextFloorId === null && Boolean(bonusId);
+        const titleStr = bonusOnly
+            ? t('bonusUnlockedTitle', { bonus: formatFloorLabel(bonusId) })
+            : t('floorUnlockedTitle', { floor: formatFloorLabel(nextFloorId) });
+        const subStr = (!bonusOnly && bonusId)
             ? t('floorAndBonusUnlockedSub', { bonus: formatFloorLabel(bonusId) })
             : t('floorUnlockedSub');
 
@@ -329,7 +336,7 @@ export class GameHUD {
         this.muteButton.onResize(w, safeInsets);
         this.touchControlsWidget.onResize(w, h, safeInsets);
         this.runSummaryBanner?.onResize(w, safeInsets);
-        this.offlineEarningsBanner?.onResize(w, safeInsets);
+        this.offlineEarningsBanner?.onResize(w, h, safeInsets);
         if (this._unlockBanner?.active) {
             this._unlockBanner.setPosition(Math.round(w * 0.5), Math.round(h * 0.44));
         }

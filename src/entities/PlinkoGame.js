@@ -117,6 +117,8 @@ export class PlinkoGame {
         this._lastHitAt = 0;
         this._lastUiTickSec = -1;
         this._marqueeTime = 0;
+        this._tutoArrows = null;
+        this._tutoArrowTexts = [];
 
         this.root = scene.add.container(0, 0).setDepth(6);
         this.fxLayer = scene.add.container(0, 0).setDepth(8);
@@ -142,6 +144,7 @@ export class PlinkoGame {
         this.buildPlayPod(this.playPlatform);
 
         this.refreshAllDisplays();
+        this.syncTutorialArrows();
     }
 
     buildBoard(centerX) {
@@ -575,9 +578,9 @@ export class PlinkoGame {
         const ballsBarGraphics = s.add.graphics();
         const bumperPad = s.add.graphics();
 
-        const titleText = s.add.text(0, -hh + 15, t('tierOneBall'), {
+        const titleText = s.add.text(0, -hh + 15, t('oneBall'), {
             fontFamily: UI_FONT,
-            fontSize: '11px',
+            fontSize: '12px',
             fontStyle: 'bold',
             color: '#fde68a',
             padding: TEXT_PAD,
@@ -717,9 +720,108 @@ export class PlinkoGame {
         bumperPad.clear();
         bumperPad.fillStyle(frameColor, 0.95).fillRoundedRect(-hw + 14, hh - 7, boxW - 28, 7, 3.5);
 
-        titleText.setText(tier.balls === 1 ? t('tierOneBall') : t('tierManyBalls', { n: tier.balls }));
+        titleText.setText(tier.balls === 1 ? t('oneBall') : t('manyBalls', { n: tier.balls }));
         valueText.setText(formatGold(tier.cost));
         fitTextToWidth(valueText, boxW - 26, 21, 12);
+    }
+
+    syncTutorialArrows(fadeOut = false) {
+        const s = this.scene;
+        const shouldShow = Boolean(this.progress.shouldGuideBonus1Blocks?.()) && Boolean(this.betPod && this.playPod);
+
+        if (!shouldShow) {
+            if (!this._tutoArrows) return;
+            const target = this._tutoArrows;
+            this._tutoArrows = null;
+            this._tutoArrowTexts = [];
+            s.tweens?.killTweensOf([target, ...(target.list || [])]);
+            if (fadeOut && target.active) {
+                s.tweens.add({
+                    targets: target,
+                    alpha: 0,
+                    duration: 220,
+                    onComplete: () => { if (target.active) target.destroy(); }
+                });
+            } else if (target.active) {
+                target.destroy();
+            }
+            return;
+        }
+
+        if (this._tutoArrows?.active) return;
+
+        const root = s.add.container(0, 0).setDepth(11);
+        this._tutoArrows = root;
+        this._tutoArrowTexts = [];
+
+        const specs = [
+            { pod: this.betPod, label: t('plinkoArrowBalls'), accent: 0xfbbf24, fillBg: 0x3b2306, textCol: '#fef08a', delay: 0 },
+            { pod: this.playPod, label: t('plinkoArrowDrop'), accent: 0x34d399, fillBg: 0x064e3b, textCol: '#6ee7b7', delay: 130 }
+        ];
+
+        specs.forEach(({ pod, label, accent, fillBg, textCol, delay }) => {
+            const { cx, cy, boxW, boxH, hw, hh } = pod;
+
+            // Halo lumineux pulsant autour du bloc
+            const halo = s.add.graphics().setPosition(cx, cy);
+            halo.lineStyle(3, accent, 0.92).strokeRoundedRect(-hw - 6, -hh - 6, boxW + 12, boxH + 12, 17);
+            s.tweens.add({
+                targets: halo,
+                alpha: 0.35,
+                duration: 600,
+                delay,
+                yoyo: true,
+                repeat: -1,
+                ease: 'Sine.easeInOut'
+            });
+
+            // Flèche compacte au-dessus du bloc (sans empiéter sur les panneaux supérieurs)
+            const topY = cy - hh - 15;
+            const topChev = s.add.graphics().setPosition(cx, topY);
+            topChev.fillStyle(accent, 1).fillTriangle(-11, -5, 11, -5, 0, 7);
+            topChev.lineStyle(1.4, 0xffffff, 0.85).strokeTriangle(-11, -5, 11, -5, 0, 7);
+            s.tweens.add({
+                targets: topChev,
+                y: topY + 5,
+                duration: 460,
+                delay,
+                yoyo: true,
+                repeat: -1,
+                ease: 'Sine.easeInOut'
+            });
+
+            // Flèche + badge rebondissant sous le bloc (zone de saut du joueur)
+            const botY = cy + hh + 27;
+            const botPtr = s.add.container(cx, botY);
+            const botG = s.add.graphics();
+            const botTxt = s.add.text(0, 5, label, {
+                fontFamily: UI_FONT,
+                fontSize: '11px',
+                fontStyle: 'bold',
+                color: textCol,
+                padding: TEXT_PAD,
+                resolution: this.textResolution
+            }).setOrigin(0.5);
+            this._tutoArrowTexts.push(botTxt);
+
+            const pillW = Math.max(96, Math.ceil(botTxt.width + 20));
+            botG.fillStyle(accent, 1).fillTriangle(-9, -6, 9, -6, 0, -16);
+            botG.fillStyle(fillBg, 0.96).fillRoundedRect(-pillW * 0.5, -6, pillW, 23, 8);
+            botG.lineStyle(1.8, accent, 1).strokeRoundedRect(-pillW * 0.5, -6, pillW, 23, 8);
+            botPtr.add([botG, botTxt]);
+
+            s.tweens.add({
+                targets: botPtr,
+                y: botY - 8,
+                duration: 460,
+                delay,
+                yoyo: true,
+                repeat: -1,
+                ease: 'Sine.easeInOut'
+            });
+
+            root.add([halo, topChev, botPtr]);
+        });
     }
 
     drawPlayPod() {
@@ -873,6 +975,10 @@ export class PlinkoGame {
 
         this.progress.gold = Math.max(0, Math.round((this.progress.gold - tier.cost) * 1000) / 1000);
         this.progress.save(false, 1, true);
+        if (this.progress.shouldGuideBonus1Blocks?.()) {
+            this.progress.markBonus1GuidedDone?.();
+            this.syncTutorialArrows(true);
+        }
         this.scene.hud?.syncLastObservedGold(this.progress.gold);
         this.scene.refreshAllUI();
 
@@ -1358,6 +1464,7 @@ export class PlinkoGame {
         this.chuteBall?.setVisible(true);
         this.clearHighlightedBuckets();
         this.refreshAllDisplays();
+        this.syncTutorialArrows(false);
     }
 
     update(dtMs) {
@@ -1406,9 +1513,16 @@ export class PlinkoGame {
             applyTextResolution(this.playPod.mainText, res);
             applyTextResolution(this.playPod.priceText, res);
         }
+        this._tutoArrowTexts.forEach((txt) => applyTextResolution(txt, res));
     }
 
     destroy() {
+        if (this._tutoArrows) {
+            this.scene.tweens?.killTweensOf([this._tutoArrows, ...(this._tutoArrows.list || [])]);
+            if (this._tutoArrows.active) this._tutoArrows.destroy();
+            this._tutoArrows = null;
+        }
+        this._tutoArrowTexts = [];
         this._pendingTimers.forEach((t) => t?.remove?.(false));
         this._pendingTimers = [];
         this._activeTweens.forEach((tw) => tw?.stop?.());

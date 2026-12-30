@@ -182,6 +182,9 @@ class SoundFXManager {
     }
 
     ensureContext() {
+        if (!this._gestureUnlocked) {
+            return null;
+        }
         if (cgSDK.isMuted()) {
             this.syncMute();
             return null;
@@ -971,6 +974,41 @@ class SoundFXManager {
             });
             this._playCoinShimmer(freq * 1.5, 0.022, 0.15, delay);
         });
+    }
+
+    playOfflineClaim() {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+
+        // 1. Pop chaleureux + carillon ascendant au clic sur Récupérer
+        this._playTone({
+            type: 'sine',
+            freq: 196.00,
+            endFreq: 110.00,
+            duration: 0.24,
+            vol: 0.11,
+            attack: 0.008
+        });
+
+        const chord = [523.25, 659.25, 783.99, 1046.50];
+        chord.forEach((freq, i) => {
+            const pan = -0.3 + i * 0.2;
+            this._playVibraphoneNote(freq, 0.42, 0.075, i * 0.045, pan);
+            this._playCoinShimmer(freq * 1.5, 0.022, 0.18, i * 0.045 + 0.01, pan);
+        });
+
+        // 2. Cascade de pièces en stéréo synchronisée avec l'arrivée dans le HUD en haut à gauche
+        const coinCount = 14;
+        for (let i = 0; i < coinCount; i++) {
+            const progress = i / (coinCount - 1);
+            const delay = 0.36 + progress * 0.72;
+            const pan = -0.55 + Math.sin(i * 1.8) * 0.28;
+            const pitch = 1180 + (i % 6) * 95 + progress * 220;
+            this._playGoldCoin(pitch, 0.052, delay, pan);
+        }
+
+        // 3. Tintement final de clôture quand le compteur atteint le total
+        this._playVibraphoneNote(1046.50, 0.48, 0.08, 1.08, -0.35);
     }
 
     playFloorMaxed() {

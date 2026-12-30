@@ -81,10 +81,18 @@ export function createLevelWithHub(stageConfig) {
 
     const levelUpgrades = stageConfig.upgrades || [];
     const globalUpgrades = stageConfig.globalUpgrades || [];
+    const needsNextFloorUnlockBlock =
+        !stageConfig.isBonus &&
+        typeof stageConfig.id === 'number' &&
+        stageConfig.id >= 10 &&
+        stageConfig.id < 15 &&
+        !levelUpgrades.some((u) => u?.id === 'unlock_next_floor') &&
+        !globalUpgrades.some((u) => u?.id === 'unlock_next_floor');
 
     const allUpgradeSpecs = [
         ...levelUpgrades.map((u) => ({ ...u, levelId: stageConfig.id, isGlobal: false })),
-        ...globalUpgrades.map((u) => ({ ...u, levelId: stageConfig.id, isGlobal: true }))
+        ...globalUpgrades.map((u) => ({ ...u, levelId: stageConfig.id, isGlobal: true })),
+        ...(needsNextFloorUnlockBlock ? [{ id: 'unlock_next_floor', levelId: stageConfig.id, isGlobal: false }] : [])
     ];
 
     const count = allUpgradeSpecs.length;

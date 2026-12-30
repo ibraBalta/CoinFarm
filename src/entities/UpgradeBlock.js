@@ -459,11 +459,32 @@ export const UPGRADE_DEFINITIONS = {
         formatNext: (level) => (level >= 1 ? '' : t('unlock')),
         formatCenter: (level) => (level >= 1 ? t('active') : t('unlock')),
         formatPurchase: () => t('up_walljump_buy')
+    },
+    unlock_next_floor: {
+        get title() { return t('up_unlock_floor', { n: 11 }); },
+        getTitle: (levelId = 10) => t('up_unlock_floor', { n: (Number(levelId) || 10) + 1 }),
+        scope: 'level',
+        get purchasedLabel() { return t('unlockedState'); },
+        maxLevel: 1,
+        baseCost: 40695045,
+        growth: 1,
+        getMaxLevelForLevel: () => 1,
+        getCostForLevel: (_level, levelId = 10) => {
+            const cfg = getLevelUpgradeConfig(levelId);
+            return cfg.maxCost ?? 40695045;
+        },
+        formatCurrent: (level) => (level >= 1 ? t('unlockedState') : t('locked')),
+        formatNext: (level) => (level >= 1 ? '' : t('unlock')),
+        formatCenter: (level) => (level >= 1 ? t('unlockedState') : t('unlock')),
+        formatPurchase: (_nextLevel, levelId = 10) => t('up_unlock_floor_buy', { n: (Number(levelId) || 10) + 1 })
     }
 };
 
 export function getUpgradeMaxLevel(id, levelId = 1) {
     const def = UPGRADE_DEFINITIONS[id] || UPGRADE_DEFINITIONS.gold_per_run;
+    if (typeof def.getMaxLevelForLevel === 'function' && id === 'unlock_next_floor') {
+        return 1;
+    }
     if (def.scope === 'level') {
         const cfg = getLevelUpgradeConfig(levelId);
         if (cfg.maxLevelByUpgrade && cfg.maxLevelByUpgrade[id] !== undefined) {
@@ -480,6 +501,10 @@ export function getUpgradeCost(id, level, levelId = 1) {
     const def = UPGRADE_DEFINITIONS[id] || UPGRADE_DEFINITIONS.gold_per_run;
     const maxLv = getUpgradeMaxLevel(id, levelId);
     if (level >= maxLv) return null;
+
+    if (typeof def.getCostForLevel === 'function') {
+        return Math.round(def.getCostForLevel(level, levelId));
+    }
 
     if (def.scope === 'level') {
         const cfg = getLevelUpgradeConfig(levelId);
@@ -543,8 +568,11 @@ export class UpgradeBlock {
 
         const hh = Math.round(this.boxH * 0.5);
 
+        const initialTitle = typeof this.def.getTitle === 'function'
+            ? this.def.getTitle(this.levelId)
+            : this.def.title;
         this.signY = -hh - 19;
-        this.titleText = scene.add.text(0, this.signY, this.def.title, {
+        this.titleText = scene.add.text(0, this.signY, initialTitle, {
             fontFamily: UI_FONT,
             fontSize: '12px',
             fontStyle: 'bold',
@@ -841,8 +869,11 @@ export class UpgradeBlock {
         const affordable = !maxed && cost !== null && currentGold >= cost;
         const hh = Math.round(this.boxH * 0.5);
 
-        if (this.titleText.text !== this.def.title) {
-            this.titleText.setText(this.def.title);
+        const resolvedTitle = typeof this.def.getTitle === 'function'
+            ? this.def.getTitle(this.levelId)
+            : this.def.title;
+        if (this.titleText.text !== resolvedTitle) {
+            this.titleText.setText(resolvedTitle);
         }
         this.titleText.setColor(BLOCK_THEME.textHex);
 
@@ -853,7 +884,9 @@ export class UpgradeBlock {
             this.levelText.setVisible(true);
             let nextLevelLabel = `${t('lvPrefix')} ${this.level}`;
             if (maxLv === 1) {
-                const scopeLabel = this.def.scope === 'global' ? t('scopeGlobal') : t('scopeSkill');
+                const scopeLabel = this.upgradeId === 'unlock_next_floor'
+                    ? t('scopeFloor')
+                    : (this.def.scope === 'global' ? t('scopeGlobal') : t('scopeSkill'));
                 nextLevelLabel = `${scopeLabel} • ${this.level} / 1`;
             } else if (Number.isFinite(maxLv)) {
                 nextLevelLabel = `${t('lvPrefix')} ${this.level} / ${maxLv}`;

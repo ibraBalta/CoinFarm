@@ -32,6 +32,7 @@ const STRINGS = {
         nextStarTarget: 'NEXT ({n}★): {time}',
         allStarsBeaten: '★★★ 3/3 PERFECT TIME!',
         floorUnlockedTitle: '🔓 {floor} UNLOCKED!',
+        bonusUnlockedTitle: '🔓 {bonus} UNLOCKED!',
         floorUnlockedSub: 'AVAILABLE IN THE ELEVATOR',
         floorAndBonusUnlockedSub: '+ {bonus} UNLOCKED IN ELEVATOR!',
 
@@ -54,6 +55,10 @@ const STRINGS = {
         up_dash_buy: 'DASH UNLOCKED! [SPACE / SHIFT]',
         up_walljump: 'WALL JUMP',
         up_walljump_buy: 'WALL JUMP UNLOCKED!',
+        up_unlock_floor: 'FLOOR {n}',
+        up_unlock_floor_buy: 'FLOOR {n} UNLOCKED!',
+        unlockedState: 'UNLOCKED',
+        scopeFloor: 'NEXT',
         owned: 'OWNED',
         maxed: 'MAXED',
         active: 'ACTIVE',
@@ -89,8 +94,8 @@ const STRINGS = {
         perBall: 'PER BALL',
         oneBall: '1 BALL',
         manyBalls: '{n} BALLS',
-        tierOneBall: 'TIER  •  1 BALL',
-        tierManyBalls: 'TIER  •  {n} BALLS',
+        plinkoArrowBalls: '▲ BALLS',
+        plinkoArrowDrop: '▲ DROP!',
         totalRange: 'TOTAL: ×{min} ➔ ×{max}',
         drop: 'DROP',
         wait: 'WAIT',
@@ -127,6 +132,8 @@ const STRINGS = {
         // Offline earnings
         welcomeBack: '★ WELCOME BACK! ★',
         offlineSub: 'Clones farmed while away ({time})',
+        offlineRateNote: '2h max • 10% passive rate',
+        claimReward: 'CLAIM',
         claimDouble: '×2 BONUS'
     },
     fr: {
@@ -159,6 +166,7 @@ const STRINGS = {
         nextStarTarget: 'OBJECTIF {n}★ : {time}',
         allStarsBeaten: '★★★ 3/3 TEMPS PARFAIT !',
         floorUnlockedTitle: '🔓 {floor} DÉBLOQUÉ !',
+        bonusUnlockedTitle: '🔓 {bonus} DÉBLOQUÉ !',
         floorUnlockedSub: 'DISPONIBLE DANS L\'ASCENSEUR',
         floorAndBonusUnlockedSub: '+ {bonus} DÉBLOQUÉ À L\'ASCENSEUR !',
 
@@ -179,6 +187,10 @@ const STRINGS = {
         up_dash_buy: 'DASH DÉBLOQUÉ ! [ESPACE / SHIFT]',
         up_walljump: 'SAUT MURAL',
         up_walljump_buy: 'SAUT MURAL DÉBLOQUÉ !',
+        up_unlock_floor: 'ÉTAGE {n}',
+        up_unlock_floor_buy: 'ÉTAGE {n} DÉBLOQUÉ !',
+        unlockedState: 'DÉBLOQUÉ',
+        scopeFloor: 'ACCÈS',
         owned: 'ACQUIS',
         maxed: 'MAXÉ',
         active: 'ACTIF',
@@ -212,8 +224,8 @@ const STRINGS = {
         perBall: 'PAR BILLE',
         oneBall: '1 BILLE',
         manyBalls: '{n} BILLES',
-        tierOneBall: 'PALIER  •  1 BILLE',
-        tierManyBalls: 'PALIER  •  {n} BILLES',
+        plinkoArrowBalls: '▲ BILLES',
+        plinkoArrowDrop: '▲ LÂCHER !',
         totalRange: 'TOTAL : ×{min} ➔ ×{max}',
         drop: 'LÂCHER',
         wait: 'ATTENTE',
@@ -247,6 +259,8 @@ const STRINGS = {
 
         welcomeBack: '★ BON RETOUR ! ★',
         offlineSub: 'Clones actifs en ton absence ({time})',
+        offlineRateNote: 'max 2h • rendement 10%',
+        claimReward: 'RÉCUPÉRER',
         claimDouble: '×2 BONUS'
     }
 };

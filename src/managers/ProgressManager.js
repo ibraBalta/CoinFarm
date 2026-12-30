@@ -18,6 +18,7 @@ const REPLAY_MAX_BYTES = 60000;
 
 export const LEVELS_PER_PAGE = 5;
 export const MAX_AVAILABLE_LEVEL = 15;
+export const FLOOR_UNLOCK_BLOCK_START_LEVEL = 10;
 export const BONUS_COUNT = Math.ceil(MAX_AVAILABLE_LEVEL / LEVELS_PER_PAGE);
 
 export const CLONE_GOLD_GLOBAL_IDS = [
@@ -384,7 +385,8 @@ function createEmptyLevelState() {
         upgrades: {
             gold_per_run: 0,
             clone_count: 0,
-            clone_gold: 0
+            clone_gold: 0,
+            unlock_next_floor: 0
         },
         bestTimeMs: null,
         bestRunRecording: []
@@ -671,10 +673,31 @@ export class ProgressManager {
         return true;
     }
 
+    shouldGuideBonus1Blocks() {
+        return !this.tutoBonus1GuidedDone && this.isFloorMaxed(4);
+    }
+
     markBonus1GuidedDone() {
         if (this.tutoBonus1GuidedDone) return;
         this.tutoBonus1GuidedDone = true;
         this.save(false, 1, true);
+    }
+
+    _recomputeUnlockedLevel() {
+        let maxUnlocked = 1;
+        for (let i = 0; i < this.completedLevels.length; i++) {
+            const lvl = this.completedLevels[i];
+            if (typeof lvl === 'number' && lvl >= 1 && lvl < FLOOR_UNLOCK_BLOCK_START_LEVEL) {
+                maxUnlocked = Math.max(maxUnlocked, lvl + 1);
+            }
+        }
+        for (let n = FLOOR_UNLOCK_BLOCK_START_LEVEL; n < MAX_AVAILABLE_LEVEL; n++) {
+            if (this.getUpgradeLevel('unlock_next_floor', n) >= 1) {
+                maxUnlocked = Math.max(maxUnlocked, n + 1);
+            }
+        }
+        this.unlockedLevel = Math.min(MAX_AVAILABLE_LEVEL, maxUnlocked);
+        return this.unlockedLevel;
     }
 
     isFloorMaxed(levelId = 1, extraUpgradeIds = null) {
@@ -693,6 +716,7 @@ export class ProgressManager {
             'gold_per_run',
             'clone_count',
             'clone_gold',
+            ...(id >= FLOOR_UNLOCK_BLOCK_START_LEVEL && id < MAX_AVAILABLE_LEVEL ? ['unlock_next_floor'] : []),
             ...(FLOOR_EXTRA_UPGRADES[id] || []),
             ...(Array.isArray(extraUpgradeIds) ? extraUpgradeIds : [])
         ]);
@@ -714,10 +738,35 @@ export class ProgressManager {
         return true;
     }
 
+    getPendingOfflineEarnings() {
+        return this._pendingOfflineEarnings ? { ...this._pendingOfflineEarnings } : null;
+    }
+
     consumeOfflineEarnings() {
         const data = this._pendingOfflineEarnings;
         this._pendingOfflineEarnings = null;
         return data;
+    }
+
+    claimOfflineEarnings(multiplier = 1) {
+        const pending = this._pendingOfflineEarnings;
+        if (!pending || !Number.isFinite(pending.gold) || pending.gold < 1) return null;
+
+        const safeMult = Number.isFinite(multiplier) && multiplier > 0 ? multiplier : 1;
+        const startGold = this.gold;
+        const earnedGold = Math.round(pending.gold * safeMult * 10) / 10;
+        const newGold = Math.round((startGold + earnedGold) * 1000) / 1000;
+
+        this.gold = newGold;
+        this._pendingOfflineEarnings = null;
+        this.save(false, 1, true);
+
+        return {
+            startGold,
+            earnedGold,
+            newGold,
+            awaySeconds: pending.awaySeconds || 0
+        };
     }
 
     getBestRunRecording(levelId = 1) {
@@ -745,6 +794,9 @@ export class ProgressManager {
         } else {
             const lvlState = this.ensureLevelState(id);
             lvlState.upgrades[upgradeId] = clampedNext;
+            if (upgradeId === 'unlock_next_floor' && clampedNext >= 1) {
+                this._recomputeUnlockedLevel();
+            }
         }
 
         this.save(false, 1, true);
@@ -753,7 +805,14 @@ export class ProgressManager {
     maxLevelUpgrades(levelId = 1, extraUpgradeIds = []) {
         const id = normalizeLevelId(levelId);
         const lvlState = this.ensureLevelState(id);
-        const targetIds = new Set(['gold_per_run', 'clone_count', 'clone_gold', ...extraUpgradeIds]);
+        const hasUnlockBlock = typeof id === 'number' && id >= FLOOR_UNLOCK_BLOCK_START_LEVEL && id < MAX_AVAILABLE_LEVEL;
+        const targetIds = new Set([
+            'gold_per_run',
+            'clone_count',
+            'clone_gold',
+            ...(hasUnlockBlock ? ['unlock_next_floor'] : []),
+            ...extraUpgradeIds
+        ]);
 
         targetIds.forEach((upgradeId) => {
             const def = UPGRADE_DEFINITIONS[upgradeId];
@@ -772,6 +831,7 @@ export class ProgressManager {
         if (id === 'bonus_3') {
             this.vipLevel = VIP_MAX_LEVEL;
         }
+        this._recomputeUnlockedLevel();
 
         this.save(false, 1, true);
     }
@@ -785,7 +845,15 @@ export class ProgressManager {
             const id = ALL_LEVEL_IDS[i];
             const lvlState = this.ensureLevelState(id);
             const extraIds = extraUpgradeIdsByLevel[id] || [];
-            const targetIds = new Set(['gold_per_run', 'clone_count', 'clone_gold', ...allGlobalAndSkillIds, ...extraIds]);
+            const hasUnlockBlock = typeof id === 'number' && id >= FLOOR_UNLOCK_BLOCK_START_LEVEL && id < MAX_AVAILABLE_LEVEL;
+            const targetIds = new Set([
+                'gold_per_run',
+                'clone_count',
+                'clone_gold',
+                ...(hasUnlockBlock ? ['unlock_next_floor'] : []),
+                ...allGlobalAndSkillIds,
+                ...extraIds
+            ]);
 
             targetIds.forEach((upgradeId) => {
                 const def = UPGRADE_DEFINITIONS[upgradeId];
@@ -992,6 +1060,19 @@ export class ProgressManager {
                 if (Number.isFinite(parsed.lastSavedEpochMs) && parsed.lastSavedEpochMs > 0) {
                     this.lastSavedEpochMs = parsed.lastSavedEpochMs;
                 }
+                if (
+                    parsed.pendingOfflineEarnings &&
+                    Number.isFinite(parsed.pendingOfflineEarnings.gold) &&
+                    parsed.pendingOfflineEarnings.gold >= 1
+                ) {
+                    this._pendingOfflineEarnings = {
+                        gold: Math.round(parsed.pendingOfflineEarnings.gold * 10) / 10,
+                        awaySeconds: Math.min(
+                            7200,
+                            Math.max(0, Math.floor(Number(parsed.pendingOfflineEarnings.awaySeconds) || 0))
+                        )
+                    };
+                }
                 if (typeof parsed.tutoFloor1ElevatorDone === 'boolean') {
                     this.tutoFloor1ElevatorDone = parsed.tutoFloor1ElevatorDone;
                 }
@@ -1053,7 +1134,17 @@ export class ProgressManager {
                             target.bestTimeMs = savedLvl.bestTimeMs;
                         }
                     }
+
+                    // Migration douce des sauvegardes antérieures ayant déjà débloqué les étages 11+
+                    const legacyUnlocked = Number(parsed.unlockedLevel) || 1;
+                    for (let n = FLOOR_UNLOCK_BLOCK_START_LEVEL; n < Math.min(MAX_AVAILABLE_LEVEL, legacyUnlocked); n++) {
+                        const rawUpgrades = parsed.levelStates?.[n]?.upgrades;
+                        if (rawUpgrades && rawUpgrades.unlock_next_floor === undefined && this.completedLevels.includes(n)) {
+                            this.ensureLevelState(n).upgrades.unlock_next_floor = 1;
+                        }
+                    }
                 }
+                this._recomputeUnlockedLevel();
             } catch (err) {
                 console.warn('[ProgressManager] Progress JSON corrupted:', err);
             }
@@ -1095,19 +1186,26 @@ export class ProgressManager {
                 }
             }
 
-            // Calcul des gains hors-ligne des clones (entre 2 min et 2 h d'absence, rendement passif 50%)
+            // Calcul des gains hors-ligne des clones (entre 2 min et 2 h d'absence max, rendement passif 10%)
             if (this.lastSavedEpochMs > 0) {
                 const awayMs = Date.now() - this.lastSavedEpochMs;
                 if (awayMs >= 120000) {
                     const cappedSec = Math.min(7200, Math.floor(awayMs / 1000));
                     const ratePerSec = this.getTotalGoldPerSecond();
-                    const offlineGold = Math.round(ratePerSec * cappedSec * 0.5 * 10) / 10;
+                    const offlineGold = Math.round(ratePerSec * cappedSec * 0.10 * 10) / 10;
                     if (offlineGold >= 1) {
-                        this.gold = Math.round((this.gold + offlineGold) * 1000) / 1000;
-                        this._pendingOfflineEarnings = {
-                            gold: offlineGold,
-                            awaySeconds: cappedSec
-                        };
+                        const prev = this._pendingOfflineEarnings;
+                        if (prev && Number.isFinite(prev.gold) && prev.gold >= 1) {
+                            this._pendingOfflineEarnings = {
+                                gold: Math.round((prev.gold + offlineGold) * 10) / 10,
+                                awaySeconds: Math.min(7200, (prev.awaySeconds || 0) + cappedSec)
+                            };
+                        } else {
+                            this._pendingOfflineEarnings = {
+                                gold: offlineGold,
+                                awaySeconds: cappedSec
+                            };
+                        }
                         this.save(false, 1, true);
                     }
                 }
@@ -1202,6 +1300,7 @@ export class ProgressManager {
                     plinkoCooldownExpiresAt: this.plinkoCooldownExpiresAt,
                     vipLevel: this.vipLevel,
                     lastSavedEpochMs: Date.now(),
+                    pendingOfflineEarnings: this._pendingOfflineEarnings ? { ...this._pendingOfflineEarnings } : null,
                     tutoFloor1ElevatorDone: this.tutoFloor1ElevatorDone,
                     tutoBonus1GuidedDone: this.tutoBonus1GuidedDone,
                     unlockedLevel: this.unlockedLevel,
@@ -1265,12 +1364,6 @@ export class ProgressManager {
             return Number.isInteger(lvl) && lvl >= 1 && lvl <= keptLevel;
         });
 
-        const maxUnlockedFromCompleted = this.completedLevels.reduce(
-            (acc, lvl) => (typeof lvl === 'number' ? Math.max(acc, lvl + 1) : acc),
-            1
-        );
-        this.unlockedLevel = Math.min(MAX_AVAILABLE_LEVEL, maxUnlockedFromCompleted);
-
         for (let i = 0; i < ALL_LEVEL_IDS.length; i++) {
             const id = ALL_LEVEL_IDS[i];
             const shouldReset = isBonusLevel(id)
@@ -1292,6 +1385,10 @@ export class ProgressManager {
                 }
             }
         }
+        if (keptLevel >= FLOOR_UNLOCK_BLOCK_START_LEVEL && keptLevel < MAX_AVAILABLE_LEVEL) {
+            this.ensureLevelState(keptLevel).upgrades.unlock_next_floor = 0;
+        }
+        this._recomputeUnlockedLevel();
 
         Object.keys(this.globalUpgrades).forEach((key) => {
             const def = UPGRADE_DEFINITIONS[key];
@@ -1326,12 +1423,7 @@ export class ProgressManager {
         }
 
         this.completedLevels = this.completedLevels.filter((lvl) => lvl !== id);
-
-        const maxUnlockedFromCompleted = this.completedLevels.reduce(
-            (acc, lvl) => (typeof lvl === 'number' ? Math.max(acc, lvl + 1) : acc),
-            1
-        );
-        this.unlockedLevel = Math.min(MAX_AVAILABLE_LEVEL, maxUnlockedFromCompleted);
+        this._recomputeUnlockedLevel();
 
         extraUpgradeIds.forEach((upgradeId) => {
             const def = UPGRADE_DEFINITIONS[upgradeId];
@@ -1373,12 +1465,10 @@ export class ProgressManager {
         this.completedLevels = this.completedLevels.filter(
             (lvl) => getFloorOrder(lvl) < targetOrder
         );
-
-        const maxUnlockedFromCompleted = this.completedLevels.reduce(
-            (acc, lvl) => (typeof lvl === 'number' ? Math.max(acc, lvl + 1) : acc),
-            1
-        );
-        this.unlockedLevel = Math.min(MAX_AVAILABLE_LEVEL, maxUnlockedFromCompleted);
+        if (typeof targetId === 'number' && targetId > FLOOR_UNLOCK_BLOCK_START_LEVEL) {
+            this.ensureLevelState(targetId - 1).upgrades.unlock_next_floor = 0;
+        }
+        this._recomputeUnlockedLevel();
 
         Object.keys(this.globalUpgrades).forEach((key) => {
             const def = UPGRADE_DEFINITIONS[key];
@@ -1422,12 +1512,7 @@ export class ProgressManager {
         if (isFirstClear) {
             this.completedLevels.push(id);
         }
-        if (typeof id === 'number') {
-            const nextLevel = id + 1;
-            if (nextLevel <= MAX_AVAILABLE_LEVEL && this.unlockedLevel < nextLevel) {
-                this.unlockedLevel = nextLevel;
-            }
-        }
+        this._recomputeUnlockedLevel();
         this.save(false, 1, true);
         return isFirstClear;
     }
@@ -1438,7 +1523,11 @@ export class ProgressManager {
             if (!this.completedLevels.includes(id)) {
                 this.completedLevels.push(id);
             }
+            if (id >= FLOOR_UNLOCK_BLOCK_START_LEVEL && id < MAX_AVAILABLE_LEVEL) {
+                this.ensureLevelState(id).upgrades.unlock_next_floor = 1;
+            }
         }
+        this._recomputeUnlockedLevel();
         this.save(false, 1, true);
     }
 
@@ -1453,6 +1542,9 @@ export class ProgressManager {
         if (typeof id !== 'number') return false;
         if (id <= 1) return true;
         if (id > MAX_AVAILABLE_LEVEL) return false;
+        if (id > FLOOR_UNLOCK_BLOCK_START_LEVEL) {
+            return this.getUpgradeLevel('unlock_next_floor', id - 1) >= 1;
+        }
         return this.unlockedLevel >= id && this.completedLevels.includes(id - 1);
     }
 

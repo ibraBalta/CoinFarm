@@ -6,6 +6,7 @@ import { t } from '../config/i18n.js';
 import {
     ProgressManager,
     MAX_AVAILABLE_LEVEL,
+    FLOOR_UNLOCK_BLOCK_START_LEVEL,
     getFirstClearBonus,
     normalizeLevelId,
     getFloorOrder,
@@ -105,9 +106,6 @@ export class GameScene extends Phaser.Scene {
         if (normalizeLevelId(level.id) !== 1 && this.progress.isFloorMaxed(1)) {
             this.progress.markFloor1ElevatorGuided();
         }
-        if (normalizeLevelId(level.id) === 'bonus_1' && this.progress.isFloorMaxed(4)) {
-            this.progress.markBonus1GuidedDone();
-        }
         this.builder = new LevelBuilder(this);
 
         this.physics.world.setBounds(0, -500, level.worldWidth, level.worldHeight + 700);
@@ -147,9 +145,30 @@ export class GameScene extends Phaser.Scene {
         this.setupInputs();
 
         soundFX.startMusic(false, level.id);
-        const offlineData = this.progress.consumeOfflineEarnings();
+        const offlineData = this.progress.getPendingOfflineEarnings?.() || this.progress.consumeOfflineEarnings();
         if (offlineData) {
-            this.hud.showOfflineEarnings?.(offlineData);
+            this.hud.showOfflineEarnings?.(offlineData, {
+                onClaim: (multiplier, screenX, screenY) => {
+                    const claimed = this.progress.claimOfflineEarnings?.(multiplier);
+                    if (!claimed) return;
+                    soundFX.playOfflineClaim();
+                    this.hud?.syncLastObservedGold(claimed.newGold);
+                    this.hud?.playOfflineClaimCoins?.(screenX, screenY, {
+                        startGold: claimed.startGold,
+                        earnedGold: claimed.earnedGold
+                    });
+                    this.spawnCelebrationText(
+                        this.cameras.main.scrollX + screenX,
+                        this.cameras.main.scrollY + screenY - 24,
+                        t('goldEarned', { gold: formatGold(claimed.earnedGold) }),
+                        '#fef08a',
+                        1450,
+                        68,
+                        { fontSize: '26px', strokeThickness: 6, pop: true, clampToCamera: true }
+                    );
+                    this.refreshAllUI();
+                }
+            });
         }
 
         cgSDK.setGameContext({ level: level.id });
@@ -271,9 +290,6 @@ export class GameScene extends Phaser.Scene {
         if (this.currentLevelId === 1 && targetId !== 1) {
             this.progress.markFloor1ElevatorGuided();
         }
-        if (targetId === 'bonus_1' && this.progress.isFloorMaxed(4)) {
-            this.progress.markBonus1GuidedDone();
-        }
         this.elevatorController.travelToFloor(floorId);
     }
     syncClones(resetSchedule = true) { this.cloneController.sync(resetSchedule); }
@@ -382,9 +398,6 @@ export class GameScene extends Phaser.Scene {
         if (targetId !== this.currentLevelId) {
             if (this.currentLevelId === 1 && targetId !== 1) {
                 this.progress.markFloor1ElevatorGuided();
-            }
-            if (targetId === 'bonus_1' && this.progress.isFloorMaxed(4)) {
-                this.progress.markBonus1GuidedDone();
             }
             this.progress.snapshotLevelCloneTimers(this.currentLevelId, this.clones);
             this.currentLevelData = targetLevel;
@@ -720,6 +733,12 @@ export class GameScene extends Phaser.Scene {
                 this.player.unlockAbility('dash', this.progress.hasDash);
             } else if (ub.upgradeId === 'walljump_unlock') {
                 this.player.unlockAbility('wallJump', this.progress.hasWallJump);
+            } else if (ub.upgradeId === 'unlock_next_floor') {
+                const unlockedNextId = Number(ub.levelId) + 1;
+                cgSDK.happytime(true);
+                if (unlockedNextId <= MAX_AVAILABLE_LEVEL) {
+                    this.hud?.scheduleFloorUnlockedAnnouncement?.(unlockedNextId, null, 240);
+                }
             }
             this.refreshAllUI();
 
@@ -861,7 +880,7 @@ export class GameScene extends Phaser.Scene {
             }
 
             if (isFirstClear && typeof completedLevelId === 'number' && completedLevelId >= 5) {
-                if (completedLevelId < MAX_AVAILABLE_LEVEL) {
+                if (completedLevelId < FLOOR_UNLOCK_BLOCK_START_LEVEL && completedLevelId < MAX_AVAILABLE_LEVEL) {
                     newlyUnlockedFloorId = completedLevelId + 1;
                 }
                 if (completedLevelId === 5) newlyUnlockedBonusId = 'bonus_2';
@@ -914,7 +933,7 @@ export class GameScene extends Phaser.Scene {
                 plinkoMultiplier: plinkoMult
             });
 
-            if (newlyUnlockedFloorId !== null) {
+            if (newlyUnlockedFloorId !== null || newlyUnlockedBonusId !== null) {
                 this.hud?.scheduleFloorUnlockedAnnouncement?.(newlyUnlockedFloorId, newlyUnlockedBonusId, 1150);
             }
         }

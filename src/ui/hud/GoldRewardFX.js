@@ -213,35 +213,165 @@ export class GoldRewardFX {
         }
 
         if (this.progress.gold > startGold) {
-            this._rollingGold = startGold;
-            this.goldHUD.setDisplayedGold(startGold);
-            if (this.goldHUD.valueText?.active) {
-                s.tweens.killTweensOf(this.goldHUD.valueText);
-                this.goldHUD.valueText.setScale(1);
-                if (isFirstClear) this.goldHUD.setValueTextColor('#ffffff');
-            }
+            this._startGoldCounterRoll(startGold, isFirstClear ? 580 : 520, isFirstClear ? 680 : 360, isFirstClear);
+        }
+    }
 
-            this._rollTween = s.tweens.addCounter({
-                from: 0,
-                to: 1,
-                delay: isFirstClear ? 580 : 520,
-                duration: isFirstClear ? 680 : 360,
+    playOfflineClaimCoins(screenX, screenY, { startGold = 0, earnedGold = 0 } = {}) {
+        const s = this.scene;
+        const w = s.scale.width;
+        const h = s.scale.height;
+
+        this.goldHUD.resetPendingMiniGain(this.progress.gold);
+        this.ensureTextures();
+        const sparkEmitter = this._ensureSparkEmitter();
+
+        const originX = Phaser.Math.Clamp(screenX, 40, w - 40);
+        const originY = Phaser.Math.Clamp(screenY, 40, h - 40);
+        const target = this.goldHUD.getIconScreenPos();
+
+        // Onde de choc dorée + éclats au centre de la modale
+        if (s.textures.exists('fx_ring')) {
+            const ring = s.add.image(originX, originY, 'fx_ring')
+                .setScrollFactor(0)
+                .setDepth(69)
+                .setTint(0xfef08a)
+                .setScale(0.18)
+                .setAlpha(0.95);
+            this._activeObjects.add(ring);
+
+            const ringTween = s.tweens.add({
+                targets: ring,
+                scaleX: 1.55,
+                scaleY: 1.55,
+                alpha: 0,
+                duration: 460,
                 ease: 'Cubic.easeOut',
-                onUpdate: (tw) => {
-                    const t = tw.getValue();
-                    const targetGold = this.progress.gold;
-                    this._rollingGold = t >= 1 ? targetGold : Math.round(startGold + (targetGold - startGold) * t);
-                    this.goldHUD.setDisplayedGold(this._rollingGold);
-                },
                 onComplete: () => {
-                    this._rollingGold = null;
-                    this._rollTween = null;
-                    this.goldHUD.syncLastObservedGold(this.progress.gold);
-                    this.goldHUD.setValueTextColor('#fef08a');
-                    this.goldHUD.setDisplayedGold(this.progress.gold);
+                    this._activeTweens.delete(ringTween);
+                    this._activeObjects.delete(ring);
+                    if (ring.active) ring.destroy();
                 }
             });
+            this._activeTweens.add(ringTween);
         }
+        if (sparkEmitter) {
+            sparkEmitter.explode(20, originX, originY);
+        }
+
+        // Petite pluie de pièces généreuse (24 à 28 pièces)
+        const coinCount = earnedGold >= 1000 ? 28 : 24;
+        for (let i = 0; i < coinCount; i++) {
+            const angle = (i / coinCount) * Math.PI * 2 + Phaser.Math.FloatBetween(-0.22, 0.22);
+            const dist = Phaser.Math.FloatBetween(86, 178);
+            const burstX = Phaser.Math.Clamp(originX + Math.cos(angle) * dist, 28, w - 28);
+            const burstY = Phaser.Math.Clamp(originY + Math.sin(angle) * dist * 0.78, 28, h - 28);
+            const baseScale = Phaser.Math.FloatBetween(0.86, 1.24);
+            const burstDur = Phaser.Math.Between(200, 320);
+            const flyDur = Phaser.Math.Between(440, 620);
+            const flyDelay = i * 24;
+            const spinPhase = Phaser.Math.FloatBetween(0, Math.PI * 2);
+            const spinTurns = Phaser.Math.FloatBetween(Math.PI * 3.5, Math.PI * 6);
+
+            const midX = (burstX + target.x) * 0.5;
+            const ctrlX = midX + Phaser.Math.FloatBetween(-90, 170);
+            const ctrlY = Math.max(
+                -30,
+                Math.min(h - 30, Math.min(burstY, target.y) + Phaser.Math.FloatBetween(-120, 140))
+            );
+
+            const coin = s.add.image(originX, originY, 'coin_fx')
+                .setScrollFactor(0)
+                .setDepth(70)
+                .setScale(0.22);
+            this._activeObjects.add(coin);
+
+            const burstTween = s.tweens.add({
+                targets: coin,
+                x: burstX,
+                y: burstY,
+                scaleX: baseScale,
+                scaleY: baseScale,
+                duration: burstDur,
+                ease: 'Back.easeOut',
+                onComplete: () => {
+                    this._activeTweens.delete(burstTween);
+                    if (!coin.active) return;
+
+                    const flyTween = s.tweens.addCounter({
+                        from: 0,
+                        to: 1,
+                        delay: flyDelay,
+                        duration: flyDur,
+                        ease: 'Quad.easeIn',
+                        onUpdate: (tw) => {
+                            if (!coin.active) return;
+                            const t = tw.getValue();
+                            const inv = 1 - t;
+                            coin.x = inv * inv * burstX + 2 * inv * t * ctrlX + t * t * target.x;
+                            coin.y = inv * inv * burstY + 2 * inv * t * ctrlY + t * t * target.y;
+                            const shrink = baseScale * (1 - 0.34 * t);
+                            const flip = Math.cos(spinPhase + t * spinTurns);
+                            coin.setScale(shrink * (Math.abs(flip) * 0.78 + 0.22), shrink);
+                        },
+                        onComplete: () => {
+                            this._activeTweens.delete(flyTween);
+                            this._activeObjects.delete(coin);
+                            if (coin.active) coin.destroy();
+
+                            const isLast = i === coinCount - 1;
+                            this.pulseGoldHud(isLast ? 2.2 : 1.4, isLast || i % 3 === 0);
+                            if (sparkEmitter && (isLast || i % 2 === 0)) {
+                                sparkEmitter.explode(isLast ? 10 : 4, target.x, target.y);
+                            }
+                        }
+                    });
+                    this._activeTweens.add(flyTween);
+                }
+            });
+            this._activeTweens.add(burstTween);
+        }
+
+        if (this.progress.gold > startGold) {
+            this._startGoldCounterRoll(startGold, 480, 760, true);
+        }
+    }
+
+    _startGoldCounterRoll(startGold, delay, duration, flashWhite) {
+        const s = this.scene;
+        if (this._rollTween) {
+            this._rollTween.stop();
+            this._rollTween = null;
+        }
+
+        this._rollingGold = startGold;
+        this.goldHUD.setDisplayedGold(startGold);
+        if (this.goldHUD.valueText?.active) {
+            s.tweens.killTweensOf(this.goldHUD.valueText);
+            this.goldHUD.valueText.setScale(1);
+            if (flashWhite) this.goldHUD.setValueTextColor('#ffffff');
+        }
+
+        this._rollTween = s.tweens.addCounter({
+            from: 0,
+            to: 1,
+            delay,
+            duration,
+            ease: 'Cubic.easeOut',
+            onUpdate: (tw) => {
+                const t = tw.getValue();
+                const targetGold = this.progress.gold;
+                this._rollingGold = t >= 1 ? targetGold : Math.round(startGold + (targetGold - startGold) * t);
+                this.goldHUD.setDisplayedGold(this._rollingGold);
+            },
+            onComplete: () => {
+                this._rollingGold = null;
+                this._rollTween = null;
+                this.goldHUD.syncLastObservedGold(this.progress.gold);
+                this.goldHUD.setValueTextColor('#fef08a');
+                this.goldHUD.setDisplayedGold(this.progress.gold);
+            }
+        });
     }
 
     clear() {

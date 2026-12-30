@@ -27,6 +27,9 @@ const config = {
         pixelArt: false,
         roundPixels: false
     },
+    audio: {
+        noAudio: true
+    },
     scene: [LoadingScene, GameScene]
 };
 
