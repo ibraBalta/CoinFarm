@@ -73,6 +73,8 @@ const STRINGS = {
         // Onboarding & tutorial guidance
         onboardMove: 'MOVE',
         onboardJump: 'JUMP',
+        onboardJumpShort: 'QUICK PRESS',
+        onboardJumpHold: 'HOLD LONGER',
         onboardHitBelow: '▲ JUMP TO UPGRADE',
         onboardSkillTop: '★ NEW SKILL!',
         onboardSkillBottom: '▲ TAKE THIS!',
@@ -83,6 +85,7 @@ const STRINGS = {
         onboardWallZigzag: 'ZIG-ZAG',
         onboardWallSame: 'SAME WALL LOOP',
         guideElevator: 'ELEVATOR',
+        guideUpgrades: 'UPGRADES',
         guideBonus1: 'TRY BONUS 1!',
         guideBonus1Btn: 'NEW ➔',
         startGate: 'START ➔',
@@ -204,6 +207,8 @@ const STRINGS = {
 
         onboardMove: 'BOUGER',
         onboardJump: 'SAUTER',
+        onboardJumpShort: 'APPUI COURT',
+        onboardJumpHold: 'APPUI LONG',
         onboardHitBelow: '▲ SAUTE DESSOUS',
         onboardSkillTop: '★ NOUVEAU SKILL !',
         onboardSkillBottom: '▲ PRENDS ÇA !',
@@ -214,6 +219,7 @@ const STRINGS = {
         onboardWallZigzag: 'ZIG-ZAG',
         onboardWallSame: 'MÊME MUR EN BOUCLE',
         guideElevator: 'ASCENSEUR',
+        guideUpgrades: 'AMÉLIORATIONS',
         guideBonus1: 'ESSAIE LE BONUS 1 !',
         guideBonus1Btn: 'ICI ➔',
         startGate: 'DÉPART ➔',

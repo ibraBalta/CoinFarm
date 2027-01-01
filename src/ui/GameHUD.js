@@ -207,11 +207,26 @@ export class GameHUD {
     }
 
     _updateTutorialGuideArrow(canShow) {
-        const levelId = this.scene.currentLevelData?.id || 1;
+        const s = this.scene;
+        const levelId = s.currentLevelData?.id || 1;
         const guideBonus1 = canShow && Boolean(this.progress.shouldGuideToBonus1?.(levelId));
         const guideElev1 = canShow && !guideBonus1 && Boolean(this.progress.shouldGuideToElevatorFromFloor1?.(levelId));
 
-        if (!guideBonus1 && !guideElev1) {
+        const hasAnyFloor1Upgrade = (
+            this.progress.getUpgradeLevel('gold_per_run', 1) > 0 ||
+            this.progress.getUpgradeLevel('clone_count', 1) > 0 ||
+            this.progress.getUpgradeLevel('clone_gold', 1) > 0
+        );
+        const playerX = s.player?.x ?? 1200;
+        const guideFirstUpgrades = canShow
+            && !guideBonus1
+            && !guideElev1
+            && levelId === 1
+            && this.progress.hasCompletedAnyRun()
+            && !hasAnyFloor1Upgrade
+            && playerX > 875;
+
+        if (!guideBonus1 && !guideElev1 && !guideFirstUpgrades) {
             if (this._guideContainer?.visible) {
                 this._guideContainer.setVisible(false);
             }
@@ -219,18 +234,20 @@ export class GameHUD {
         }
 
         this._ensureGuideArrow();
-        const s = this.scene;
         const cam = s.cameras?.main;
         const elev = s.currentLevelData?.hub?.elevatorZone;
         const elevScreenX = (elev && cam) ? (elev.x - cam.scrollX) : 120;
         const elevTopScreenY = (elev && cam) ? ((elev.y - elev.height - 34) - cam.scrollY) : 250;
-        const offLeft = elevScreenX < 135 + (this._safeInsets?.left || 0);
+        const offLeft = guideFirstUpgrades || elevScreenX < 135 + (this._safeInsets?.left || 0);
 
-        const baseLabel = guideBonus1 ? t('guideBonus1') : t('guideElevator');
+        const baseLabel = guideBonus1
+            ? t('guideBonus1')
+            : (guideElev1 ? t('guideElevator') : t('guideUpgrades'));
         const fullLabel = offLeft ? `◀  ${baseLabel}` : `${baseLabel}  ▼`;
-        const borderColor = guideBonus1 ? 0x38bdf8 : 0xfbbf24;
-        const textColor = guideBonus1 ? '#fef08a' : '#fef08a';
-        const styleKey = `${fullLabel}|${borderColor}|${this._textResolution}`;
+        const borderColor = guideBonus1 ? 0x38bdf8 : (guideFirstUpgrades ? 0x34d399 : 0xfbbf24);
+        const bgColor = guideBonus1 ? 0x171033 : (guideFirstUpgrades ? 0x06281c : 0x0f172a);
+        const textColor = guideFirstUpgrades ? '#ecfdf5' : '#fef08a';
+        const styleKey = `${fullLabel}|${borderColor}|${bgColor}|${this._textResolution}`;
 
         if (styleKey !== this._lastGuideKey) {
             this._lastGuideKey = styleKey;
@@ -241,13 +258,17 @@ export class GameHUD {
             this._guidePillHalfW = Math.round(pw * 0.5);
             this._guideBg.clear();
             this._guideBg.fillStyle(0x020617, 0.8).fillRoundedRect(-pw * 0.5 + 2, -ph * 0.5 + 3, pw, ph, 11);
-            this._guideBg.fillStyle(guideBonus1 ? 0x171033 : 0x0f172a, 0.96).fillRoundedRect(-pw * 0.5, -ph * 0.5, pw, ph, 11);
+            this._guideBg.fillStyle(bgColor, 0.96).fillRoundedRect(-pw * 0.5, -ph * 0.5, pw, ph, 11);
             this._guideBg.lineStyle(2.2, borderColor, 1).strokeRoundedRect(-pw * 0.5, -ph * 0.5, pw, ph, 11);
         }
 
         const bob = Math.sin(s.time.now * 0.0068) * 7;
         const halfW = this._guidePillHalfW || 74;
-        if (offLeft) {
+        if (guideFirstUpgrades) {
+            const x = Math.round((this._safeInsets?.left || 0) + halfW + 28 + bob * 1.15);
+            const y = Math.round(s.scale.height * 0.54);
+            this._guideContainer.setPosition(x, y);
+        } else if (offLeft) {
             const x = Math.round((this._safeInsets?.left || 0) + halfW + 18 + Math.max(-5, bob * 0.65));
             const y = Math.round(s.scale.height * 0.5);
             this._guideContainer.setPosition(x, y);

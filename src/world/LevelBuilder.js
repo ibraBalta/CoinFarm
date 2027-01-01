@@ -676,46 +676,113 @@ export class LevelBuilder {
         s.upgradeHintsByBlock = new Map();
         s.startGateSign = null;
         s.startGateBeam = null;
+        s.level1JumpHintsContainer = null;
         this._buildOnboardingDecor(hub, floorId, progress);
 
         if (hub.hasStage !== false && hub.entryX != null) {
             const gateTopY = 438;
             const gateBottomY = 580;
             const gateHeight = gateBottomY - gateTopY;
+            const showStartTuto = !progress.hasCompletedAnyRun();
 
-            // Enseigne START ➔ affichée uniquement tant qu'aucune run n'a jamais été terminée
-            if (!progress.hasCompletedAnyRun()) {
-                const signW = 94;
-                const signH = 26;
-                const signX = hub.entryX - 58;
-                const signY = gateTopY - 22;
-                const gateSign = s.add.container(signX, signY);
-                const signBg = s.add.graphics();
-                signBg.fillStyle(0x04130e, 0.94).fillRoundedRect(-signW * 0.5, -signH * 0.5, signW, signH, 7);
-                signBg.lineStyle(1.8, 0x34d399, 0.92).strokeRoundedRect(-signW * 0.5, -signH * 0.5, signW, signH, 7);
-                const signLabel = s.add.text(0, 0, t('startGate'), {
+            // Enseigne START ➔ très visible et animée tant qu'aucune run n'a jamais été terminée
+            if (showStartTuto) {
+                const labelText = String(t('startGate')).replace(/\s*➔\s*$/, '');
+                const signLabel = s.add.text(0, 0, labelText, {
                     fontFamily: UI_FONT,
-                    fontSize: '12px',
+                    fontSize: '17px',
                     fontStyle: 'bold',
-                    color: '#6ee7b7',
-                    padding: { x: 3, y: 2 },
+                    color: '#ecfdf5',
+                    stroke: '#022c22',
+                    strokeThickness: 4,
+                    padding: { x: 4, y: 3 },
+                    shadow: { offsetX: 0, offsetY: 2, color: '#02120c', blur: 0, fill: true, stroke: true },
                     resolution: getTextResolution(s)
                 }).setOrigin(0.5);
-                gateSign.add([signBg, signLabel]);
+
+                const signW = Math.max(118, Math.ceil(signLabel.width + 36));
+                const signH = 40;
+                const hw = signW * 0.5;
+                const hh = signH * 0.5;
+                const signX = hub.entryX - hw - 42;
+                const signY = gateTopY - 26;
+
+                const gateSign = s.add.container(signX, signY);
+
+                // Halo externe pulsant
+                const signGlow = s.add.graphics();
+                signGlow.fillStyle(0x34d399, 0.28).fillRoundedRect(-hw - 8, -hh - 8, signW + 16, signH + 16, 15);
+                signGlow.lineStyle(3, 0x6ee7b7, 0.45).strokeRoundedRect(-hw - 5, -hh - 5, signW + 10, signH + 10, 13);
+
+                // Corps contrasté Art-Déco émeraude
+                const signBg = s.add.graphics();
+                signBg.fillStyle(0x020617, 0.65).fillRoundedRect(-hw + 2, -hh + 4, signW, signH, 10);
+                signBg.fillStyle(0x06281c, 0.98).fillRoundedRect(-hw, -hh, signW, signH, 10);
+                signBg.fillStyle(0x34d399, 0.16).fillRoundedRect(-hw + 3, -hh + 3, signW - 6, signH * 0.42, 7);
+                signBg.lineStyle(2.6, 0x34d399, 1).strokeRoundedRect(-hw, -hh, signW, signH, 10);
+                signBg.lineStyle(1, 0xa7f3d0, 0.6).strokeRoundedRect(-hw + 4, -hh + 4, signW - 8, signH - 8, 7);
+
+                // Double chevron lumineux pointant vers la ligne de départ
+                const chevron = s.add.graphics();
+                chevron.setPosition(hw + 12, 0);
+                chevron.lineStyle(3.5, 0x34d399, 0.55);
+                chevron.beginPath().moveTo(-2, -9).lineTo(7, 0).lineTo(-2, 9).strokePath();
+                chevron.lineStyle(3.5, 0xfef08a, 1);
+                chevron.beginPath().moveTo(8, -9).lineTo(17, 0).lineTo(8, 9).strokePath();
+
+                gateSign.add([signGlow, signBg, signLabel, chevron]);
                 s.campaignForegroundContainer.add(gateSign);
                 s.startGateSign = gateSign;
+
+                // Mouvement de va-et-vient vers l'entrée + léger pulse d'échelle
+                s.tweens.add({
+                    targets: gateSign,
+                    x: signX + 12,
+                    duration: 560,
+                    yoyo: true,
+                    repeat: -1,
+                    ease: 'Sine.easeInOut'
+                });
+                s.tweens.add({
+                    targets: gateSign,
+                    scaleX: 1.06,
+                    scaleY: 1.06,
+                    duration: 780,
+                    yoyo: true,
+                    repeat: -1,
+                    ease: 'Sine.easeInOut'
+                });
+                s.tweens.add({
+                    targets: signGlow,
+                    alpha: 0.3,
+                    duration: 560,
+                    yoyo: true,
+                    repeat: -1,
+                    ease: 'Sine.easeInOut'
+                });
+                s.tweens.add({
+                    targets: chevron,
+                    x: hw + 18,
+                    alpha: 0.65,
+                    duration: 420,
+                    yoyo: true,
+                    repeat: -1,
+                    ease: 'Sine.easeInOut'
+                });
             }
 
             const gateBeam = s.add.graphics();
-            gateBeam.fillStyle(0x34d399, 0.16).fillRect(hub.entryX - 8, gateTopY, 16, gateHeight);
-            gateBeam.fillStyle(0x6ee7b7, 0.55).fillRect(hub.entryX - 1.5, gateTopY, 3, gateHeight);
+            gateBeam.fillStyle(0x34d399, showStartTuto ? 0.28 : 0.16)
+                .fillRect(hub.entryX - (showStartTuto ? 12 : 8), gateTopY, showStartTuto ? 24 : 16, gateHeight);
+            gateBeam.fillStyle(showStartTuto ? 0xa7f3d0 : 0x6ee7b7, showStartTuto ? 0.85 : 0.55)
+                .fillRect(hub.entryX - (showStartTuto ? 2 : 1.5), gateTopY, showStartTuto ? 4 : 3, gateHeight);
             s.campaignForegroundContainer.add(gateBeam);
             s.startGateBeam = { graphics: gateBeam, x: hub.entryX, topY: gateTopY, bottomY: gateBottomY };
 
             s.tweens.add({
                 targets: gateBeam,
-                alpha: 0.45,
-                duration: 750,
+                alpha: showStartTuto ? 0.55 : 0.45,
+                duration: showStartTuto ? 620 : 750,
                 yoyo: true,
                 repeat: -1,
                 ease: 'Sine.easeInOut'
@@ -723,7 +790,7 @@ export class LevelBuilder {
         }
     }
 
-    _buildOnboardingDecor(hub, floorId, _progress) {
+    _buildOnboardingDecor(hub, floorId, progress) {
         const s = this.scene;
         const textRes = getTextResolution(s);
         const isTouch = isTouchDeviceType(cgSDK.getDeviceType());
@@ -786,6 +853,196 @@ export class LevelBuilder {
             const dualBoard = this._createWallJumpDualBoard(hub.recordScreen.x, 214);
             s.campaignDecorContainer.add(dualBoard);
         }
+
+        // Floor 1 (Niveau) : 1er saut appui court vs 2e saut appui long (uniquement avant la 1re run terminée)
+        if (floorId === 1 && !progress.hasCompletedAnyRun() && hub.hasStage !== false && hub.entryX != null) {
+            this._buildLevel1JumpHints(hub);
+        }
+    }
+
+    _buildLevel1JumpHints(hub) {
+        const s = this.scene;
+        const textRes = getTextResolution(s);
+        const ex = hub.entryX;
+
+        const drawDashedQuadArc = (g, p0, cp, p1, color, segments = 9) => {
+            g.lineStyle(2.6, color, 0.86);
+            for (let i = 0; i < segments; i++) {
+                if (i % 2 === 1) continue;
+                const t0 = i / segments;
+                const t1 = Math.min(1, (i + 0.72) / segments);
+                const x0 = (1 - t0) * (1 - t0) * p0.x + 2 * (1 - t0) * t0 * cp.x + t0 * t0 * p1.x;
+                const y0 = (1 - t0) * (1 - t0) * p0.y + 2 * (1 - t0) * t0 * cp.y + t0 * t0 * p1.y;
+                const x1 = (1 - t1) * (1 - t1) * p0.x + 2 * (1 - t1) * t1 * cp.x + t1 * t1 * p1.x;
+                const y1 = (1 - t1) * (1 - t1) * p0.y + 2 * (1 - t1) * t1 * cp.y + t1 * t1 * p1.y;
+                g.beginPath().moveTo(x0, y0).lineTo(x1, y1).strokePath();
+            }
+            const ang = Math.atan2(p1.y - cp.y, p1.x - cp.x);
+            const hl = 8;
+            g.fillStyle(color, 0.95);
+            g.fillTriangle(
+                p1.x, p1.y,
+                p1.x - hl * Math.cos(ang - 0.52), p1.y - hl * Math.sin(ang - 0.52),
+                p1.x - hl * Math.cos(ang + 0.52), p1.y - hl * Math.sin(ang + 0.52)
+            );
+        };
+
+        const createJumpBadge = ({ cx, cy, label, accentHex, accentColor, isHold }) => {
+            const c = s.add.container(cx, cy);
+            const lbl = s.add.text(0, 0, label, {
+                fontFamily: UI_FONT,
+                fontSize: '12px',
+                fontStyle: 'bold',
+                color: accentHex,
+                padding: { x: 2, y: 2 },
+                shadow: { offsetX: 0, offsetY: 1, color: '#020617', blur: 0, fill: true, stroke: true },
+                resolution: textRes
+            }).setOrigin(0, 0.5);
+
+            const keySize = 28;
+            const padX = 12;
+            const gap = 9;
+            const contentW = keySize + gap + lbl.width;
+            const cardW = Math.max(134, Math.ceil(contentW + padX * 2));
+            const cardH = isHold ? 52 : 42;
+            const leftX = -cardW * 0.5 + padX;
+            const rowY = isHold ? -6 : 0;
+
+            const bg = s.add.graphics();
+            bg.fillStyle(0x020617, 0.65).fillRoundedRect(-cardW * 0.5 + 2, -cardH * 0.5 + 3, cardW, cardH, 10);
+            bg.fillStyle(0x0b1222, 0.9).fillRoundedRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH, 10);
+            bg.lineStyle(2, accentColor, 0.9).strokeRoundedRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH, 10);
+
+            // Bouton sauter [▲] animé (appui bref ou maintenu enfoncé)
+            const keyGroup = s.add.container(leftX + keySize * 0.5, rowY);
+            const keyBase = s.add.graphics();
+            const keyCap = s.add.graphics();
+            const keyGlow = s.add.graphics();
+
+            keyBase.fillStyle(0x0f172a, 0.95).fillRoundedRect(-keySize * 0.5, -keySize * 0.5 + 3, keySize, keySize, 6);
+            keyCap.fillStyle(0x1e293b, 0.98).fillRoundedRect(-keySize * 0.5, -keySize * 0.5, keySize, keySize, 6);
+            keyCap.lineStyle(1.8, accentColor, 0.95).strokeRoundedRect(-keySize * 0.5, -keySize * 0.5, keySize, keySize, 6);
+            keyGlow.fillStyle(accentColor, 0.38).fillRoundedRect(-keySize * 0.5 + 1, -keySize * 0.5 + 1, keySize - 2, keySize - 2, 5);
+            keyGlow.setAlpha(0);
+
+            const arrowTxt = s.add.text(0, -1, '▲', {
+                fontFamily: MONO_FONT,
+                fontSize: '13px',
+                fontStyle: 'bold',
+                color: '#ffffff',
+                resolution: textRes
+            }).setOrigin(0.5);
+
+            keyGroup.add([keyBase, keyCap, keyGlow, arrowTxt]);
+            lbl.setPosition(leftX + keySize + gap, rowY);
+
+            c.add([bg, keyGroup, lbl]);
+
+            if (isHold) {
+                // Barre de maintien sous le bouton et le texte
+                const barW = cardW - padX * 2;
+                const barH = 6;
+                const barX = -barW * 0.5;
+                const barY = cardH * 0.5 - 12;
+
+                const barBg = s.add.graphics();
+                barBg.fillStyle(0x1e293b, 0.95).fillRoundedRect(barX, barY, barW, barH, 3);
+                const barFill = s.add.graphics();
+                c.add([barBg, barFill]);
+
+                // Cycle animé : bouton enfoncé pendant ~1.1s pendant que la barre se remplit
+                s.tweens.addCounter({
+                    from: 0,
+                    to: 1,
+                    duration: 1450,
+                    repeat: -1,
+                    onUpdate: (tw) => {
+                        if (!barFill.active || !keyCap.active) {
+                            tw.stop();
+                            return;
+                        }
+                        const t = tw.getValue();
+                        const holding = t < 0.72;
+                        const fillPct = holding ? Math.min(1, t / 0.65) : Math.max(0, 1 - (t - 0.72) / 0.16);
+                        const pressY = holding ? 3 : 0;
+                        keyCap.setY(pressY);
+                        keyGlow.setY(pressY).setAlpha(holding ? 0.55 : 0);
+                        arrowTxt.setY(-1 + pressY);
+
+                        barFill.clear();
+                        if (fillPct > 0.02) {
+                            barFill.fillStyle(accentColor, 0.98)
+                                .fillRoundedRect(barX, barY, Math.max(6, barW * fillPct), barH, 3);
+                        }
+                    }
+                });
+            } else {
+                // Cycle animé : appui bref et net sur [▲]
+                s.tweens.addCounter({
+                    from: 0,
+                    to: 1,
+                    duration: 1150,
+                    repeat: -1,
+                    onUpdate: (tw) => {
+                        if (!keyCap.active) {
+                            tw.stop();
+                            return;
+                        }
+                        const t = tw.getValue();
+                        const pressed = t >= 0.1 && t <= 0.28;
+                        const pressY = pressed ? 3 : 0;
+                        keyCap.setY(pressY);
+                        keyGlow.setY(pressY).setAlpha(pressed ? 0.75 : 0);
+                        arrowTxt.setY(-1 + pressY);
+                    }
+                });
+            }
+
+            return c;
+        };
+
+        // --- SAUT 1 : marche basse (y: 580 -> 520) = APPUI COURT ---
+        const arc1 = s.add.graphics();
+        drawDashedQuadArc(
+            arc1,
+            { x: ex + 126, y: 560 },
+            { x: ex + 178, y: 492 },
+            { x: ex + 230, y: 512 },
+            0x34d399,
+            7
+        );
+        const badge1 = createJumpBadge({
+            cx: ex + 132,
+            cy: 438,
+            label: t('onboardJumpShort'),
+            accentHex: '#6ee7b7',
+            accentColor: 0x34d399,
+            isHold: false
+        });
+
+        // --- SAUT 2 : marche haute (y: 520 -> 400) = APPUI LONG ---
+        const arc2 = s.add.graphics();
+        drawDashedQuadArc(
+            arc2,
+            { x: ex + 332, y: 498 },
+            { x: ex + 372, y: 342 },
+            { x: ex + 436, y: 388 },
+            0xfbbf24,
+            11
+        );
+        const badge2 = createJumpBadge({
+            cx: ex + 318,
+            cy: 332,
+            label: t('onboardJumpHold'),
+            accentHex: '#fef08a',
+            accentColor: 0xfbbf24,
+            isHold: true
+        });
+
+        const hintsContainer = s.add.container(0, 0);
+        hintsContainer.add([arc1, badge1, arc2, badge2]);
+        s.campaignDecorContainer.add(hintsContainer);
+        s.level1JumpHintsContainer = hintsContainer;
     }
 
     _createWallJumpDualBoard(x, y) {
@@ -952,8 +1209,8 @@ export class LevelBuilder {
         if (!Array.isArray(s.upgradeBlocks)) return;
         const textRes = getTextResolution(s);
 
-        // Floor 1 : "▲ JUMP TO UPGRADE" sous chacun des 3 blocs tant qu'il n'a pas été acheté
-        if (level?.id === 1) {
+        // Floor 1 : "▲ JUMP TO UPGRADE" sous chacun des 3 blocs après la 1re run terminée, tant qu'il n'a pas été acheté
+        if (level?.id === 1 && progress.hasCompletedAnyRun()) {
             s.upgradeBlocks.forEach((ub, idx) => {
                 if (!ub || progress.getUpgradeLevel(ub.upgradeId, 1) > 0) return;
 

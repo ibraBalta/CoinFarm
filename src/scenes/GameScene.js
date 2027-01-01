@@ -144,6 +144,7 @@ export class GameScene extends Phaser.Scene {
         this.refreshAllUI();
         this.setupInputs();
 
+
         soundFX.startMusic(false, level.id);
         const offlineData = this.progress.getPendingOfflineEarnings?.() || this.progress.consumeOfflineEarnings();
         if (offlineData) {
@@ -327,7 +328,7 @@ export class GameScene extends Phaser.Scene {
             (this.upgradeBlocks || []).forEach((ub) => {
                 if (!ub) return;
                 const isSkill = ub.upgradeId === 'dash_unlock' || ub.upgradeId === 'walljump_unlock';
-                const shouldHaveHint = (lvlId === 1 || isSkill)
+                const shouldHaveHint = ((lvlId === 1 && this.progress.hasCompletedAnyRun()) || isSkill)
                     && this.progress.getUpgradeLevel(ub.upgradeId, lvlId) === 0;
                 const hasHint = Boolean(this.upgradeHintsByBlock?.get(ub)?.active);
                 if (shouldHaveHint !== hasHint) hintsMismatch = true;
@@ -871,11 +872,26 @@ export class GameScene extends Phaser.Scene {
             if (this.startGateSign?.active) {
                 const sign = this.startGateSign;
                 this.startGateSign = null;
+                this.tweens.killTweensOf([sign, ...(sign.list || [])]);
                 this.tweens.add({
                     targets: sign,
                     alpha: 0,
+                    scaleX: 1.15,
+                    scaleY: 1.15,
                     duration: 260,
                     onComplete: () => { if (sign.active) sign.destroy(); }
+                });
+            }
+
+            // Les guides d'appui court / long du Level 1 disparaissent aussi dès la 1re run finie
+            if (this.level1JumpHintsContainer?.active) {
+                const hints = this.level1JumpHintsContainer;
+                this.level1JumpHintsContainer = null;
+                this.tweens.add({
+                    targets: hints,
+                    alpha: 0,
+                    duration: 260,
+                    onComplete: () => { if (hints.active) hints.destroy(); }
                 });
             }
 
@@ -949,6 +965,9 @@ export class GameScene extends Phaser.Scene {
         }
 
         this.refreshAllUI();
+        if (isFirstClear) {
+            this.refreshWorldDisplays();
+        }
 
         this._pendingActionTimer = this.time.delayedCall(isFirstClear ? 1450 : 950, () => {
             this._pendingActionTimer = null;
