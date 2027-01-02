@@ -31,6 +31,9 @@ import { RunTracker } from './game/RunTracker.js';
 import { WorldEffects } from './game/WorldEffects.js';
 import { InputController } from './game/InputController.js';
 
+// Passer à false avant de publier sur CrazyGames (remettre à true pour les mises à jour)
+export const DEVTOOLS_ENABLED = true;
+
 export class GameScene extends Phaser.Scene {
     constructor() {
         super('GameScene');
@@ -180,11 +183,15 @@ export class GameScene extends Phaser.Scene {
         this.onPageHide = () => this.progress.flushPendingSave(true);
         window.addEventListener('pagehide', this.onPageHide);
 
-        this.levelEditor = new LevelEditor(this, {
-            showLauncher: false,
-            onQuit: () => this.devToolsPanel?.setVisible(true)
-        }); // DEVTOOL
-        this.devToolsPanel = new DevToolsPanel(this, this.levelEditor); // DEVTOOL
+        this.levelEditor = null;
+        this.devToolsPanel = null;
+        if (DEVTOOLS_ENABLED) {
+            this.levelEditor = new LevelEditor(this, {
+                showLauncher: false,
+                onQuit: () => this.devToolsPanel?.setVisible(true)
+            }); // DEVTOOL
+            this.devToolsPanel = new DevToolsPanel(this, this.levelEditor); // DEVTOOL
+        }
 
         this.events.once('shutdown', () => this._onShutdown());
     }
