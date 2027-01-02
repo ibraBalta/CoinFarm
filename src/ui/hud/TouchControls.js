@@ -92,44 +92,44 @@ export class TouchControls {
         };
 
         const leftBtn = makeCircleButton({
-            radius: 48,
+            radius: 56,
             symbol: '◀',
             accentColor: 0xfbbf24,
             symbolColor: '#fef08a',
-            symbolSize: 34,
+            symbolSize: 40,
             symbolOffsetY: 0
         });
         const rightBtn = makeCircleButton({
-            radius: 48,
+            radius: 56,
             symbol: '▶',
             accentColor: 0xfbbf24,
             symbolColor: '#fef08a',
-            symbolSize: 34,
+            symbolSize: 40,
             symbolOffsetY: 0
         });
         const jumpBtn = makeCircleButton({
-            radius: 56,
+            radius: 66,
             symbol: '▲',
             label: 'JUMP',
             accentColor: 0x34d399,
             symbolColor: '#6ee7b7',
-            symbolSize: 34,
-            symbolOffsetY: -4
+            symbolSize: 40,
+            symbolOffsetY: -5
         });
         const dashBtn = makeCircleButton({
-            radius: 40,
+            radius: 48,
             symbol: 'DASH',
             accentColor: 0x38bdf8,
             symbolColor: '#7dd3fc',
-            symbolSize: 16,
+            symbolSize: 18,
             symbolOffsetY: 0
         });
         const resetBtn = makeCircleButton({
-            radius: 22,
+            radius: 33,
             symbol: '↻',
             accentColor: 0x38bdf8,
             symbolColor: '#bae6fd',
-            symbolSize: 22,
+            symbolSize: 30,
             symbolOffsetY: -1
         });
 
@@ -153,12 +153,12 @@ export class TouchControls {
             hit.on('pointercancel', () => setPressed(false));
         };
 
-        bindTapButton(dashBtn, 92, () => {
+        bindTapButton(dashBtn, 116, () => {
             if (this.progress.hasDash) {
                 this.input.dashJustPressed = true;
             }
         });
-        bindTapButton(resetBtn, 56, () => {
+        bindTapButton(resetBtn, 78, () => {
             this.input.respawnJustPressed = true;
         });
 
@@ -179,16 +179,16 @@ export class TouchControls {
             btn.container.setPosition(x, y).setScale(scale).setAlpha(0.84);
         };
 
-        // Left thumb: clean side-by-side directional buttons with generous gap
-        applyBtn(leftBtn, safeInsets.left + Math.round(82 * sf), h - safeInsets.bottom - Math.round(78 * sf));
-        applyBtn(rightBtn, safeInsets.left + Math.round(198 * sf), h - safeInsets.bottom - Math.round(78 * sf));
+        // Left thumb: larger side-by-side directional buttons with clean gap
+        applyBtn(leftBtn, safeInsets.left + Math.round(84 * sf), h - safeInsets.bottom - Math.round(86 * sf));
+        applyBtn(rightBtn, safeInsets.left + Math.round(214 * sf), h - safeInsets.bottom - Math.round(86 * sf));
 
-        // Right thumb: large JUMP primary + clear DASH diagonally above-left
-        applyBtn(jumpBtn, w - safeInsets.right - Math.round(92 * sf), h - safeInsets.bottom - Math.round(86 * sf));
-        applyBtn(dashBtn, w - safeInsets.right - Math.round(206 * sf), h - safeInsets.bottom - Math.round(126 * sf));
+        // Right thumb: extra-large JUMP primary + comfortable DASH diagonally above-left
+        applyBtn(jumpBtn, w - safeInsets.right - Math.round(96 * sf), h - safeInsets.bottom - Math.round(92 * sf));
+        applyBtn(dashBtn, w - safeInsets.right - Math.round(224 * sf), h - safeInsets.bottom - Math.round(138 * sf));
 
-        // Top-right under MuteButton: out of the way to prevent accidental resets
-        applyBtn(resetBtn, Math.round(w - 40 - safeInsets.right), Math.round(safeInsets.top + 96), 1);
+        // Top-right under enlarged MuteButton: easy to reach, out of the way of accidental resets
+        applyBtn(resetBtn, Math.round(w - 46 - safeInsets.right), Math.round(safeInsets.top + 114), 1);
     }
 
     updateInputState() {
@@ -206,7 +206,7 @@ export class TouchControls {
         const isInside = (px, py, btn) => {
             const dx = px - btn.cx;
             const dy = py - btn.cy;
-            const hitR = (btn.radius + 14) * sf;
+            const hitR = (btn.radius + 16) * sf;
             return dx * dx + dy * dy <= hitR * hitR;
         };
 

@@ -1,19 +1,26 @@
 import { cgSDK } from '../../sdk/crazygames.js';
 import { soundFX } from '../../audio/SoundFX.js';
+import { isTouchDeviceType } from '../uiTheme.js';
 
 export class MuteButton {
     constructor(scene, progress, safeInsets = { top: 0, right: 0 }) {
         this.scene = scene;
         this.progress = progress;
+        this._btnScale = isTouchDeviceType(cgSDK.getDeviceType()) ? 1.28 : 1;
         this._build(safeInsets);
+    }
+
+    _getX(width, safeInsets) {
+        const rightMargin = this._btnScale > 1 ? 74 : 62;
+        return Math.round(width - rightMargin - safeInsets.right);
     }
 
     _build(safeInsets) {
         const s = this.scene;
         this.container = s.add.container(
-            Math.round(s.scale.width - 62 - safeInsets.right),
+            this._getX(s.scale.width, safeInsets),
             16 + safeInsets.top
-        ).setScrollFactor(0).setDepth(50);
+        ).setScrollFactor(0).setDepth(50).setScale(this._btnScale);
 
         this.bg = s.add.graphics();
         this.icon = s.add.graphics();
@@ -75,9 +82,9 @@ export class MuteButton {
     onResize(width, safeInsets) {
         if (this.container) {
             this.container.setPosition(
-                Math.round(width - 62 - safeInsets.right),
+                this._getX(width, safeInsets),
                 16 + safeInsets.top
-            );
+            ).setScale(this._btnScale);
         }
     }
 

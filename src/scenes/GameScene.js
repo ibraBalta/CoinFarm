@@ -32,7 +32,7 @@ import { WorldEffects } from './game/WorldEffects.js';
 import { InputController } from './game/InputController.js';
 
 // Passer à false avant de publier sur CrazyGames (remettre à true pour les mises à jour)
-export const DEVTOOLS_ENABLED = true;
+export const DEVTOOLS_ENABLED = false;
 
 export class GameScene extends Phaser.Scene {
     constructor() {

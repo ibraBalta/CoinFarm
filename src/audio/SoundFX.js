@@ -208,7 +208,7 @@ class SoundFXManager {
         if (!muted && this.ctx.state === 'suspended' && this._gestureUnlocked) {
             this.ctx.resume().catch(() => {});
         }
-        this.masterGain.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.02);
+        this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.68, this.ctx.currentTime, 0.02);
         this._applyAudioLevels();
         if (!muted && this._musicWanted && !this._musicMuted && this._musicVolume > 0) {
             this._ensureMusicLoop();
@@ -226,23 +226,38 @@ class SoundFXManager {
         if (!this.ctx) {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             if (AudioCtx) {
-                this.ctx = new AudioCtx();
+                try {
+                    this.ctx = new AudioCtx({ latencyHint: 'playback' });
+                } catch {
+                    this.ctx = new AudioCtx();
+                }
 
-                // Compresseur léger pour garder un mix propre et chaleureux
+                // Passe-haut doux à 70 Hz pour éviter la vibration/saturation sur haut-parleurs mobiles
+                this.highpassFilter = this.ctx.createBiquadFilter();
+                this.highpassFilter.type = 'highpass';
+                this.highpassFilter.frequency.setValueAtTime(70, this.ctx.currentTime);
+                this.highpassFilter.Q.setValueAtTime(0.7, this.ctx.currentTime);
+
+                // Compresseur / limiteur doux pour garder un mix propre sans grésillement
                 this.compressor = this.ctx.createDynamicsCompressor();
-                this.compressor.threshold.setValueAtTime(-16, this.ctx.currentTime);
-                this.compressor.knee.setValueAtTime(18, this.ctx.currentTime);
-                this.compressor.ratio.setValueAtTime(4, this.ctx.currentTime);
-                this.compressor.attack.setValueAtTime(0.004, this.ctx.currentTime);
-                this.compressor.release.setValueAtTime(0.15, this.ctx.currentTime);
+                this.compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
+                this.compressor.knee.setValueAtTime(24, this.ctx.currentTime);
+                this.compressor.ratio.setValueAtTime(6, this.ctx.currentTime);
+                this.compressor.attack.setValueAtTime(0.012, this.ctx.currentTime);
+                this.compressor.release.setValueAtTime(0.18, this.ctx.currentTime);
 
+                // Marge de sécurité (-3.3 dB) contre le clipping numérique/Bluetooth sur téléphone
                 this.masterGain = this.ctx.createGain();
-                this.masterGain.gain.setValueAtTime(1, this.ctx.currentTime);
+                this.masterGain.gain.setValueAtTime(0.68, this.ctx.currentTime);
+
+                this.highpassFilter.connect(this.compressor);
+                this.compressor.connect(this.masterGain);
+                this.masterGain.connect(this.ctx.destination);
 
                 // Bus dédié aux effets sonores (contrôlé par sfxVolume)
                 this.sfxBus = this.ctx.createGain();
                 this.sfxBus.gain.setValueAtTime(this._sfxVolume, this.ctx.currentTime);
-                this.sfxBus.connect(this.compressor);
+                this.sfxBus.connect(this.highpassFilter);
 
                 // Bus d'ambiance feutrée partagé (chaque envoi est pondéré par sfxVolume / musicVolume)
                 this.roomBus = this.ctx.createGain();
@@ -263,10 +278,7 @@ class SoundFXManager {
                 roomDelay.connect(roomFilter);
                 roomFilter.connect(roomFeedback);
                 roomFeedback.connect(roomDelay);
-                roomFilter.connect(this.compressor);
-
-                this.compressor.connect(this.masterGain);
-                this.masterGain.connect(this.ctx.destination);
+                roomFilter.connect(this.highpassFilter);
 
                 // Bus dédié à la musique lounge d'ambiance (filtré doux dans le hub, ouvert en run)
                 this.musicFilter = this.ctx.createBiquadFilter();
@@ -284,7 +296,7 @@ class SoundFXManager {
                 this.musicBus.gain.setValueAtTime(this._musicInRun ? 0.25 : 0.19, this.ctx.currentTime);
                 this.musicBus.connect(this.musicFilter);
                 this.musicFilter.connect(this.musicVolumeGain);
-                this.musicVolumeGain.connect(this.compressor);
+                this.musicVolumeGain.connect(this.highpassFilter);
 
                 this.noiseBuffer = this._createNoiseBuffer();
             }
@@ -307,13 +319,19 @@ class SoundFXManager {
         const bufferSize = Math.floor(this.ctx.sampleRate * duration);
         const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
         const data = buffer.getChannelData(0);
-        // Bruit légèrement adouci (plus naturel que du bruit blanc brut)
+        // Bruit légèrement adouci et normalisé sans écrêtage (max ±0.82)
         let lastOut = 0;
+        let maxAbs = 0.001;
         for (let i = 0; i < bufferSize; i++) {
             const white = Math.random() * 2 - 1;
-            data[i] = (lastOut + 0.08 * white) / 1.08;
-            lastOut = data[i];
-            data[i] *= 2.5;
+            lastOut = (lastOut + 0.08 * white) / 1.08;
+            data[i] = lastOut;
+            const a = Math.abs(lastOut);
+            if (a > maxAbs) maxAbs = a;
+        }
+        const norm = 0.82 / maxAbs;
+        for (let i = 0; i < bufferSize; i++) {
+            data[i] *= norm;
         }
         return buffer;
     }
@@ -1345,8 +1363,9 @@ class SoundFXManager {
             this._nextMusicNoteTime = Math.max(this._nextMusicNoteTime, this.ctx.currentTime + 0.08);
         }
 
-        const LOOKAHEAD_SEC = 0.16;
-        const SCHEDULER_MS = 50;
+        const isDesktop = cgSDK.getDeviceType() === 'desktop';
+        const LOOKAHEAD_SEC = isDesktop ? 0.18 : 0.28;
+        const SCHEDULER_MS = isDesktop ? 50 : 60;
 
         const scheduler = () => {
             if (!this._musicWanted) {

@@ -25,9 +25,9 @@ export class ElevatorPanel {
 
         this.visible = false;
         this.page = 0;
-        this._panelW = 192;
-        this._panelH = 300;
-        this._baseY = 190;
+        this._panelW = 310;
+        this._panelH = 480;
+        this._baseY = 96;
         this._arrowBtns = [];
         this.floorButtons = [];
 
@@ -40,43 +40,43 @@ export class ElevatorPanel {
         const totalPages = Math.max(1, Math.ceil(MAX_AVAILABLE_LEVEL / LEVELS_PER_PAGE));
         const hasPagination = totalPages > 1;
 
-        const panelW = 192;
-        const padX = 12;
+        const panelW = 310;
+        const padX = 16;
         const btnW = panelW - padX * 2;
-        const btnH = 34;
-        const rowStep = 41;
-        const startY = 50;
+        const btnH = 52;
+        const rowStep = 60;
+        const startY = 66;
         const rowsBottom = startY + visibleSlots * rowStep - (rowStep - btnH);
-        const footerY = rowsBottom + 10;
-        const panelH = hasPagination ? footerY + 38 : rowsBottom + 12;
+        const footerY = rowsBottom + 12;
+        const panelH = hasPagination ? footerY + 50 : rowsBottom + 14;
 
         this._panelW = panelW;
         this._panelH = panelH;
         this._arrowBtns = [];
 
-        this.container = s.add.container(176, 190)
+        this.container = s.add.container(176, 96)
             .setScrollFactor(0)
             .setDepth(60)
             .setVisible(false);
 
         const panelBg = s.add.graphics()
-            .fillStyle(0x000000, 0.34).fillRoundedRect(-2, 4, panelW + 4, panelH + 4, 18)
-            .fillStyle(0x0a101d, 0.94).fillRoundedRect(0, 0, panelW, panelH, 16)
-            .fillStyle(0xffffff, 0.035).fillRoundedRect(1, 1, panelW - 2, 40, { tl: 15, tr: 15, bl: 0, br: 0 })
-            .lineStyle(1.5, 0xfbbf24, 0.48).strokeRoundedRect(0, 0, panelW, panelH, 16)
-            .fillStyle(0xfbbf24, 0.85).fillRoundedRect(panelW * 0.5 - 14, 9, 28, 3, 1.5)
-            .lineStyle(1, 0x334155, 0.65).lineBetween(16, 40, panelW - 16, 40);
+            .fillStyle(0x000000, 0.36).fillRoundedRect(-2, 4, panelW + 4, panelH + 4, 22)
+            .fillStyle(0x0a101d, 0.95).fillRoundedRect(0, 0, panelW, panelH, 20)
+            .fillStyle(0xffffff, 0.035).fillRoundedRect(1, 1, panelW - 2, 54, { tl: 19, tr: 19, bl: 0, br: 0 })
+            .lineStyle(2, 0xfbbf24, 0.56).strokeRoundedRect(0, 0, panelW, panelH, 20)
+            .fillStyle(0xfbbf24, 0.85).fillRoundedRect(panelW * 0.5 - 22, 10, 44, 4, 2)
+            .lineStyle(1, 0x334155, 0.65).lineBetween(18, 54, panelW - 18, 54);
 
-        this.titleText = s.add.text(panelW * 0.5, 26, t('elevator'), {
+        this.titleText = s.add.text(panelW * 0.5, 34, t('elevator'), {
             fontFamily: UI_FONT,
-            fontSize: '12px',
+            fontSize: '17px',
             fontStyle: 'bold',
             color: '#fef3c7',
             padding: TEXT_PAD,
             resolution: this._textResolution
         }).setOrigin(0.5);
         if (typeof this.titleText.setLetterSpacing === 'function') {
-            this.titleText.setLetterSpacing(2.2);
+            this.titleText.setLetterSpacing(2.6);
         }
 
         this.container.add([panelBg, this.titleText]);
@@ -84,12 +84,12 @@ export class ElevatorPanel {
         if (hasPagination) {
             const footerDivider = s.add.graphics()
                 .lineStyle(1, 0x334155, 0.55)
-                .lineBetween(16, footerY, panelW - 16, footerY);
+                .lineBetween(18, footerY, panelW - 18, footerY);
 
-            const centerY = footerY + 19;
+            const centerY = footerY + 25;
             this.pageText = s.add.text(panelW * 0.5, centerY, '', {
                 fontFamily: UI_FONT,
-                fontSize: '11px',
+                fontSize: '16px',
                 fontStyle: 'bold',
                 color: '#cbd5e1',
                 padding: TEXT_PAD,
@@ -97,8 +97,8 @@ export class ElevatorPanel {
             }).setOrigin(0.5);
 
             this.container.add([footerDivider, this.pageText]);
-            this._makeArrowBtn(28, centerY, -1);
-            this._makeArrowBtn(panelW - 28, centerY, 1);
+            this._makeArrowBtn(42, centerY, -1);
+            this._makeArrowBtn(panelW - 42, centerY, 1);
         }
 
         this.floorButtons = [];
@@ -107,18 +107,18 @@ export class ElevatorPanel {
             const rowContainer = s.add.container(padX, y);
             const btnBg = s.add.graphics();
 
-            const label = s.add.text(23, Math.round(btnH * 0.5), '', {
+            const label = s.add.text(28, Math.round(btnH * 0.5), '', {
                 fontFamily: UI_FONT,
-                fontSize: '12px',
+                fontSize: '17px',
                 fontStyle: 'bold',
                 color: '#f1f5f9',
                 padding: TEXT_PAD,
                 resolution: this._textResolution
             }).setOrigin(0, 0.5);
 
-            const badge = s.add.text(btnW - 11, Math.round(btnH * 0.5), '', {
+            const badge = s.add.text(btnW - 14, Math.round(btnH * 0.5), '', {
                 fontFamily: UI_FONT,
-                fontSize: '10px',
+                fontSize: '14px',
                 fontStyle: 'bold',
                 color: '#64748b',
                 padding: TEXT_PAD,
@@ -200,19 +200,19 @@ export class ElevatorPanel {
 
         const draw = (hovered) => {
             bg.clear();
-            bg.fillStyle(hovered ? 0x1e293b : 0x0f172a, hovered ? 0.95 : 0.6)
-                .fillRoundedRect(-15, -12, 30, 24, 6);
+            bg.fillStyle(hovered ? 0x1e293b : 0x0f172a, hovered ? 0.95 : 0.72)
+                .fillRoundedRect(-26, -20, 52, 40, 9);
             if (hovered) {
-                bg.lineStyle(1, 0xfbbf24, 0.55).strokeRoundedRect(-15, -12, 30, 24, 6);
+                bg.lineStyle(1.6, 0xfbbf24, 0.7).strokeRoundedRect(-26, -20, 52, 40, 9);
             }
 
             icon.clear();
-            icon.lineStyle(2, hovered ? 0xfef08a : 0x94a3b8, 1);
+            icon.lineStyle(2.8, hovered ? 0xfef08a : 0x94a3b8, 1);
             icon.beginPath();
             if (dir < 0) {
-                icon.moveTo(3, -4.5).lineTo(-2.5, 0).lineTo(3, 4.5);
+                icon.moveTo(4.5, -7).lineTo(-4, 0).lineTo(4.5, 7);
             } else {
-                icon.moveTo(-3, -4.5).lineTo(2.5, 0).lineTo(-3, 4.5);
+                icon.moveTo(-4.5, -7).lineTo(4, 0).lineTo(-4.5, 7);
             }
             icon.strokePath();
         };
@@ -220,7 +220,7 @@ export class ElevatorPanel {
         draw(false);
         visual.add([bg, icon]);
 
-        const hit = s.add.zone(cx, cy, 32, 26).setScrollFactor(0).setInteractive({ useHandCursor: true });
+        const hit = s.add.zone(cx, cy, 56, 44).setScrollFactor(0).setInteractive({ useHandCursor: true });
         hit.on('pointerdown', () => {
             soundFX.playUiClick(false);
             const pages = Math.max(1, Math.ceil(MAX_AVAILABLE_LEVEL / LEVELS_PER_PAGE));
@@ -229,7 +229,7 @@ export class ElevatorPanel {
         });
 
         this.container.add([visual, hit]);
-        this._arrowBtns.push({ cx, cy, hitW: 32, hitH: 26, hovered: false, draw });
+        this._arrowBtns.push({ cx, cy, hitW: 56, hitH: 44, hovered: false, draw });
     }
 
     _drawFloorPrestige(slot) {
@@ -248,11 +248,11 @@ export class ElevatorPanel {
         }
 
         if (!showStars) return;
-        const step = 10.5;
-        const rightStarX = isMaxed ? (btnW - 13 - Math.ceil(badge.width) - 8) : (btnW - 13);
+        const step = 15;
+        const rightStarX = isMaxed ? (btnW - 14 - Math.ceil(badge.width) - 12) : (btnW - 16);
         for (let i = 0; i < 3; i++) {
             const sx = rightStarX - (2 - i) * step;
-            drawVectorStar(btnBg, sx, cy, 4.1, i < starsCount);
+            drawVectorStar(btnBg, sx, cy, 5.8, i < starsCount);
         }
     }
 
@@ -427,17 +427,19 @@ export class ElevatorPanel {
         if (!this.container || !this._panelH) return;
         this._safeInsets = safeInsets;
 
-        const topSafe = 78 + safeInsets.top;
-        const bottomSafe = 14 + safeInsets.bottom;
-        const maxAvailH = Math.max(120, h - topSafe - bottomSafe);
+        const topSafe = (this._hasTouchControls ? 82 : 74) + safeInsets.top;
+        const bottomSafe = (this._hasTouchControls ? 160 : 18) + safeInsets.bottom;
+        const maxAvailH = Math.max(140, h - topSafe - bottomSafe);
         const scale = Math.min(1, maxAvailH / this._panelH);
+        const scaledW = this._panelW * scale;
         const scaledH = this._panelH * scale;
-        const idealY = Math.round(Math.max(topSafe, Math.min(190 + safeInsets.top, (h - scaledH) * 0.52)));
-        const avoidsTouchPad = this._hasTouchControls && idealY + scaledH > h - 130 - safeInsets.bottom;
-        const baseX = (avoidsTouchPad ? 244 : 176) + safeInsets.left;
+        const idealY = this._hasTouchControls
+            ? Math.round(topSafe)
+            : Math.round(Math.max(topSafe, (h - scaledH) * 0.48));
         const minX = 12 + safeInsets.left;
-        const maxX = Math.max(minX, w - this._panelW * scale - 12 - safeInsets.right);
-        const idealX = Math.round(Math.min(baseX, maxX));
+        const maxX = Math.max(minX, w - scaledW - 12 - safeInsets.right);
+        const baseX = 176 + safeInsets.left;
+        const idealX = Math.round(Math.max(minX, Math.min(baseX, maxX)));
 
         this._baseY = idealY;
         this.scene.tweens.killTweensOf(this.container);

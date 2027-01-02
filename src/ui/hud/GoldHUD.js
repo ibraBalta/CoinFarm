@@ -18,6 +18,7 @@ export class GoldHUD {
         this.scene = scene;
         this.progress = progress;
         this._textResolution = textResolution;
+        this.baseScale = isTouchDeviceType(cgSDK.getDeviceType()) ? 1.28 : 1;
 
         this._lastPillW = 0;
         this._tooltipVisible = false;
@@ -37,7 +38,8 @@ export class GoldHUD {
         const s = this.scene;
         this.container = s.add.container(18 + safeInsets.left, 16 + safeInsets.top)
             .setScrollFactor(0)
-            .setDepth(50);
+            .setDepth(50)
+            .setScale(this.baseScale);
 
         this.bg = s.add.graphics();
         this.borderFlash = s.add.graphics().setAlpha(0);
@@ -184,8 +186,8 @@ export class GoldHUD {
     getIconScreenPos() {
         if (!this.container) return { x: 41, y: 38 };
         return {
-            x: this.container.x + 23,
-            y: this.container.y + 22
+            x: this.container.x + 23 * this.baseScale,
+            y: this.container.y + 22 * this.baseScale
         };
     }
 
@@ -406,7 +408,7 @@ export class GoldHUD {
 
         if (this.container?.active) {
             this.scene.tweens.killTweensOf(this.container);
-            this.container.setScale(1);
+            this.container.setScale(this.baseScale);
         }
         if (this.coinContainer?.active) {
             this.scene.tweens.killTweensOf(this.coinContainer);
@@ -434,7 +436,7 @@ export class GoldHUD {
 
     onResize(safeInsets) {
         if (this.container) {
-            this.container.setPosition(18 + safeInsets.left, 16 + safeInsets.top);
+            this.container.setPosition(18 + safeInsets.left, 16 + safeInsets.top).setScale(this.baseScale);
         }
     }
 

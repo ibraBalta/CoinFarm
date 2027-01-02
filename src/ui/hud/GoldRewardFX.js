@@ -69,9 +69,10 @@ export class GoldRewardFX {
         if (now - this._lastPulseAt < 55) return;
         this._lastPulseAt = now;
 
-        const peak = 1 + 0.065 * intensity;
+        const baseScale = this.goldHUD.baseScale || 1;
+        const peak = baseScale * (1 + 0.065 * intensity);
         this.scene.tweens.killTweensOf(container);
-        container.setScale(1);
+        container.setScale(baseScale);
         const pulseTween = this.scene.tweens.add({
             targets: container,
             scaleX: peak,
@@ -81,7 +82,7 @@ export class GoldRewardFX {
             ease: 'Quad.easeOut',
             onComplete: () => {
                 this._activeTweens.delete(pulseTween);
-                if (container?.active) container.setScale(1);
+                if (container?.active) container.setScale(baseScale);
             }
         });
         this._activeTweens.add(pulseTween);

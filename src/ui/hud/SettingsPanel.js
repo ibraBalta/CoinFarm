@@ -6,7 +6,8 @@ import {
     MONO_FONT,
     TEXT_PAD,
     CRISP_SHADOW,
-    applyTextResolution
+    applyTextResolution,
+    isTouchDeviceType
 } from '../uiTheme.js';
 
 const CARD_W = 392;
@@ -21,6 +22,9 @@ export class SettingsPanel {
         this._textResolution = textResolution;
         this._safeInsets = safeInsets;
         this._onVisibilityChange = opts.onVisibilityChange || null;
+        const isTouch = isTouchDeviceType(cgSDK.getDeviceType());
+        this._btnScale = isTouch ? 1.28 : 1;
+        this._modalScale = isTouch ? 1.26 : 1;
 
         this.visible = false;
         this._draggingSlider = null;
@@ -35,12 +39,17 @@ export class SettingsPanel {
         this._installInputHooks();
     }
 
+    _getButtonX(width, safeInsets) {
+        const offset = this._btnScale > 1 ? 140 : 114;
+        return Math.round(width - offset - safeInsets.right);
+    }
+
     _buildButton(safeInsets) {
         const s = this.scene;
         this.buttonContainer = s.add.container(
-            Math.round(s.scale.width - 114 - safeInsets.right),
+            this._getButtonX(s.scale.width, safeInsets),
             16 + safeInsets.top
-        ).setScrollFactor(0).setDepth(50);
+        ).setScrollFactor(0).setDepth(50).setScale(this._btnScale);
 
         this.btnBg = s.add.graphics();
         this.btnIcon = s.add.graphics();
@@ -553,7 +562,8 @@ export class SettingsPanel {
         this._onPointerDown = (pointer) => {
             if (!this.visible) return;
             const bc = this.buttonContainer;
-            if (bc?.visible && pointer.x >= bc.x && pointer.x <= bc.x + 44 && pointer.y >= bc.y && pointer.y <= bc.y + 44) {
+            const bSize = 44 * this._btnScale;
+            if (bc?.visible && pointer.x >= bc.x && pointer.x <= bc.x + bSize && pointer.y >= bc.y && pointer.y <= bc.y + bSize) {
                 return;
             }
             const pt = this._getLocalPoint(pointer);
@@ -628,10 +638,10 @@ export class SettingsPanel {
         if (next) {
             this.refresh();
             this.backdrop?.setVisible(true).setAlpha(0);
-            this.container?.setVisible(true).setScale(0.84).setAlpha(0);
+            this.container?.setVisible(true).setScale(this._modalScale * 0.84).setAlpha(0);
             this.scene.tweens.killTweensOf([this.backdrop, this.container]);
             this.scene.tweens.add({ targets: this.backdrop, alpha: 0.66, duration: 150, ease: 'Quad.easeOut' });
-            this.scene.tweens.add({ targets: this.container, scaleX: 1, scaleY: 1, alpha: 1, duration: 190, ease: 'Back.easeOut' });
+            this.scene.tweens.add({ targets: this.container, scaleX: this._modalScale, scaleY: this._modalScale, alpha: 1, duration: 190, ease: 'Back.easeOut' });
         } else {
             this.scene.tweens.killTweensOf([this.backdrop, this.container]);
             this.backdrop?.setVisible(false);
@@ -657,14 +667,17 @@ export class SettingsPanel {
 
         if (this.buttonContainer) {
             this.buttonContainer.setPosition(
-                Math.round(width - 114 - safeInsets.right),
+                this._getButtonX(width, safeInsets),
                 16 + safeInsets.top
-            );
+            ).setScale(this._btnScale);
         }
         const cx = Math.round(width * 0.5);
         const cy = Math.round(height * 0.5);
         this.backdrop?.setPosition(cx, cy).setSize(width, height);
         this.container?.setPosition(cx, cy);
+        if (this.visible) {
+            this.container?.setScale(this._modalScale);
+        }
     }
 
     refreshTextResolution(nextRes) {
