@@ -155,7 +155,7 @@ export class SlotMachine {
     buildInfoCard() {
         const s = this.scene;
         const bw = 168;
-        const bh = 148;
+        const bh = 112;
         const bx = this.panelBounds.x - bw - 18;
         const by = Math.round(this.panelBounds.y + (this.panelBounds.h - bh) * 0.5);
 
@@ -164,19 +164,8 @@ export class SlotMachine {
         bg.fillStyle(0x04020a, 0.8).fillRoundedRect(-4, -4, bw + 8, bh + 8, 16);
         bg.fillStyle(0x0f081c, 0.94).fillRoundedRect(0, 0, bw, bh, 14);
         bg.lineStyle(2.2, THEME.frameGold, 0.85).strokeRoundedRect(0, 0, bw, bh, 14);
-        bg.fillStyle(0x23123d, 1).fillRoundedRect(2, 2, bw - 4, 30, { tl: 12, tr: 12, bl: 0, br: 0 });
 
-        const header = s.add.text(bw * 0.5, 17, t('luckySlots'), {
-            fontFamily: UI_FONT,
-            fontSize: '12px',
-            fontStyle: 'bold',
-            color: '#fef08a',
-            padding: TEXT_PAD,
-            shadow: CRISP_SHADOW,
-            resolution: this.textResolution
-        }).setOrigin(0.5);
-
-        const line1 = s.add.text(bw * 0.5, 62, '+10% ➔ +300%', {
+        const line1 = s.add.text(bw * 0.5, 32, '+10% ➔ +300%', {
             fontFamily: UI_FONT,
             fontSize: '18px',
             fontStyle: 'bold',
@@ -186,7 +175,7 @@ export class SlotMachine {
             resolution: this.textResolution
         }).setOrigin(0.5);
 
-        const line2 = s.add.text(bw * 0.5, 98, t('globalGoldBoost'), {
+        const line2 = s.add.text(bw * 0.5, 66, t('globalGoldBoost'), {
             fontFamily: UI_FONT,
             fontSize: '11px',
             fontStyle: 'bold',
@@ -195,7 +184,7 @@ export class SlotMachine {
             resolution: this.textResolution
         }).setOrigin(0.5);
 
-        const line3 = s.add.text(bw * 0.5, 120, t('playerPlusClones'), {
+        const line3 = s.add.text(bw * 0.5, 88, t('playerPlusClones'), {
             fontFamily: UI_FONT,
             fontSize: '10px',
             fontStyle: 'bold',
@@ -204,8 +193,8 @@ export class SlotMachine {
             resolution: this.textResolution
         }).setOrigin(0.5);
 
-        card.add([bg, header, line1, line2, line3]);
-        this.infoCard = { card, texts: [header, line1, line2, line3] };
+        card.add([bg, line1, line2, line3]);
+        this.infoCard = { card, texts: [line1, line2, line3] };
     }
 
     buildGiantCases(centerX) {

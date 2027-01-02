@@ -123,8 +123,8 @@ const STRINGS = {
         permAscension: 'PERMANENT ASCENSION',
         infChain: 'INFINITE CHAIN UNLOCKED',
         goldMult: 'GOLD MULT',
-        plinkoCd: 'PLINKO CD',
-        slotsCd: 'SLOTS CD',
+        plinkoCd: 'RUN CD',
+        slotsCd: 'GOLD CD',
         ascProgress: 'ASCENSION PROGRESS',
         permBoost: 'PERMANENT BOOST',
         vipSub: '(RUN + CLONES + CD)',
@@ -137,7 +137,21 @@ const STRINGS = {
         offlineSub: 'Clones farmed while away ({time})',
         offlineRateNote: '2h max • 10% passive rate',
         claimReward: 'CLAIM',
-        claimDouble: '×2 BONUS'
+        claimDouble: '×2 BONUS',
+
+        // Settings panel
+        settingsTitle: 'SETTINGS',
+        settingsLang: 'LANGUAGE',
+        settingsLangAuto: 'AUTO',
+        settingsMuteAll: 'MUTE ALL',
+        settingsMuteMusic: 'MUSIC',
+        settingsMusicVol: 'MUSIC VOLUME',
+        settingsSfxVol: 'SFX VOLUME',
+        settingsPlatformLock: 'Muted by CrazyGames',
+        settingsSavedNote: 'Saved automatically',
+        settingsOn: 'ON',
+        settingsOff: 'OFF',
+        settingsClose: 'CLOSE'
     },
     fr: {
         loading: 'CHARGEMENT...',
@@ -254,8 +268,8 @@ const STRINGS = {
         permAscension: 'ASCENSION PERMANENTE',
         infChain: 'ENCHAÎNEMENT INFINI ACTIF',
         goldMult: 'MULT. OR',
-        plinkoCd: 'DÉLAI PLINKO',
-        slotsCd: 'DÉLAI SLOTS',
+        plinkoCd: 'RUN CD',
+        slotsCd: 'GOLD CD',
         ascProgress: 'PROGRESSION VIP',
         permBoost: 'BOOST PERMANENT',
         vipSub: '(RUN + CLONES + DÉLAIS)',
@@ -267,7 +281,20 @@ const STRINGS = {
         offlineSub: 'Clones actifs en ton absence ({time})',
         offlineRateNote: 'max 2h • rendement 10%',
         claimReward: 'RÉCUPÉRER',
-        claimDouble: '×2 BONUS'
+        claimDouble: '×2 BONUS',
+
+        settingsTitle: 'PARAMÈTRES',
+        settingsLang: 'LANGUE',
+        settingsLangAuto: 'AUTO',
+        settingsMuteAll: 'TOUT COUPER',
+        settingsMuteMusic: 'MUSIQUE',
+        settingsMusicVol: 'VOLUME MUSIQUE',
+        settingsSfxVol: 'VOLUME EFFETS',
+        settingsPlatformLock: 'Son coupé par CrazyGames',
+        settingsSavedNote: 'Sauvegarde automatique',
+        settingsOn: 'ACTIF',
+        settingsOff: 'COUPÉ',
+        settingsClose: 'FERMER'
     }
 };
 
@@ -309,6 +336,18 @@ export const FLOOR_NAMES = {
 };
 
 let cachedLang = null;
+let userLangPreference = 'auto'; // 'auto' | 'en' | 'fr'
+
+export function setLangPreference(pref) {
+    const normalized = (pref === 'en' || pref === 'fr') ? pref : 'auto';
+    userLangPreference = normalized;
+    cachedLang = null;
+    return detectLang(true);
+}
+
+export function getLangPreference() {
+    return userLangPreference;
+}
 
 export function detectLang(forceRefresh = false) {
     if (cachedLang && !forceRefresh) return cachedLang;
@@ -324,6 +363,11 @@ export function detectLang(forceRefresh = false) {
         } catch {
             // Ignore URL parse issues
         }
+    }
+
+    if (userLangPreference === 'en' || userLangPreference === 'fr') {
+        cachedLang = userLangPreference;
+        return cachedLang;
     }
 
     // Strict CrazyGames SDK locale detection with English fallback

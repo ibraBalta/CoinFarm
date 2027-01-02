@@ -112,12 +112,17 @@ class SoundFXManager {
     constructor() {
         this.ctx = null;
         this.masterGain = null;
+        this.sfxBus = null;
         this.roomBus = null;
         this.compressor = null;
         this.musicBus = null;
+        this.musicVolumeGain = null;
         this.musicFilter = null;
         this.noiseBuffer = null;
         this.stepToggle = false;
+        this._musicMuted = false;
+        this._musicVolume = 1;
+        this._sfxVolume = 1;
         this._upgradeCombo = 0;
         this._lastUpgradeAt = 0;
         this._lastSlideAt = 0;
@@ -168,6 +173,34 @@ class SoundFXManager {
         });
     }
 
+    setAudioSettings({ musicMuted, musicVolume, sfxVolume } = {}) {
+        if (typeof musicMuted === 'boolean') {
+            this._musicMuted = musicMuted;
+        }
+        if (Number.isFinite(musicVolume)) {
+            this._musicVolume = Math.max(0, Math.min(1, musicVolume));
+        }
+        if (Number.isFinite(sfxVolume)) {
+            this._sfxVolume = Math.max(0, Math.min(1, sfxVolume));
+        }
+        this._applyAudioLevels();
+    }
+
+    _applyAudioLevels() {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const effectiveMusicVol = this._musicMuted ? 0 : this._musicVolume;
+        if (this.musicVolumeGain) {
+            this.musicVolumeGain.gain.setTargetAtTime(effectiveMusicVol, now, 0.02);
+        }
+        if (this.sfxBus) {
+            this.sfxBus.gain.setTargetAtTime(this._sfxVolume, now, 0.02);
+        }
+        if (this.roomBus) {
+            this.roomBus.gain.setTargetAtTime(0.24, now, 0.02);
+        }
+    }
+
     syncMute() {
         if (!this.ctx || !this.masterGain) return;
         const hidden = typeof document !== 'undefined' && document.hidden;
@@ -176,7 +209,8 @@ class SoundFXManager {
             this.ctx.resume().catch(() => {});
         }
         this.masterGain.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.02);
-        if (!muted && this._musicWanted) {
+        this._applyAudioLevels();
+        if (!muted && this._musicWanted && !this._musicMuted && this._musicVolume > 0) {
             this._ensureMusicLoop();
         }
     }
@@ -205,7 +239,12 @@ class SoundFXManager {
                 this.masterGain = this.ctx.createGain();
                 this.masterGain.gain.setValueAtTime(1, this.ctx.currentTime);
 
-                // Bus d'ambiance feutrée dédié uniquement à playWin / playNewRecord
+                // Bus dédié aux effets sonores (contrôlé par sfxVolume)
+                this.sfxBus = this.ctx.createGain();
+                this.sfxBus.gain.setValueAtTime(this._sfxVolume, this.ctx.currentTime);
+                this.sfxBus.connect(this.compressor);
+
+                // Bus d'ambiance feutrée partagé (chaque envoi est pondéré par sfxVolume / musicVolume)
                 this.roomBus = this.ctx.createGain();
                 this.roomBus.gain.setValueAtTime(0.24, this.ctx.currentTime);
 
@@ -235,10 +274,17 @@ class SoundFXManager {
                 this.musicFilter.frequency.setValueAtTime(this._musicInRun ? 2150 : 820, this.ctx.currentTime);
                 this.musicFilter.Q.setValueAtTime(0.55, this.ctx.currentTime);
 
+                this.musicVolumeGain = this.ctx.createGain();
+                this.musicVolumeGain.gain.setValueAtTime(
+                    this._musicMuted ? 0 : this._musicVolume,
+                    this.ctx.currentTime
+                );
+
                 this.musicBus = this.ctx.createGain();
                 this.musicBus.gain.setValueAtTime(this._musicInRun ? 0.25 : 0.19, this.ctx.currentTime);
                 this.musicBus.connect(this.musicFilter);
-                this.musicFilter.connect(this.compressor);
+                this.musicFilter.connect(this.musicVolumeGain);
+                this.musicVolumeGain.connect(this.compressor);
 
                 this.noiseBuffer = this._createNoiseBuffer();
             }
@@ -251,7 +297,7 @@ class SoundFXManager {
     }
 
     get outputNode() {
-        return this.compressor || this.masterGain || this.ctx?.destination;
+        return this.sfxBus || this.compressor || this.masterGain || this.ctx?.destination;
     }
 
     // --- Outils internes de synthèse ---
@@ -289,9 +335,9 @@ class SoundFXManager {
 
         target.connect(this.outputNode);
 
-        if (this.roomBus && roomSend > 0) {
+        if (this.roomBus && roomSend > 0 && this._sfxVolume > 0) {
             const send = ctx.createGain();
-            send.gain.setValueAtTime(roomSend, ctx.currentTime);
+            send.gain.setValueAtTime(roomSend * this._sfxVolume, ctx.currentTime);
             target.connect(send);
             send.connect(this.roomBus);
         }
@@ -1309,7 +1355,15 @@ class SoundFXManager {
                 return;
             }
             const hidden = typeof document !== 'undefined' && document.hidden;
-            if (hidden || cgSDK.isMuted() || !this.ctx || this.ctx.state !== 'running' || !this.musicBus) {
+            if (
+                hidden ||
+                cgSDK.isMuted() ||
+                this._musicMuted ||
+                this._musicVolume <= 0 ||
+                !this.ctx ||
+                this.ctx.state !== 'running' ||
+                !this.musicBus
+            ) {
                 if (this.ctx) {
                     this._nextMusicNoteTime = this.ctx.currentTime + 0.08;
                 }
@@ -1353,9 +1407,9 @@ class SoundFXManager {
         }
         out.connect(this.musicBus);
 
-        if (this.roomBus && roomSend > 0) {
+        if (this.roomBus && roomSend > 0 && !this._musicMuted && this._musicVolume > 0) {
             const send = this.ctx.createGain();
-            send.gain.setValueAtTime(roomSend, when);
+            send.gain.setValueAtTime(roomSend * this._musicVolume, when);
             out.connect(send);
             send.connect(this.roomBus);
         }

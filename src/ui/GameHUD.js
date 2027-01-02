@@ -6,6 +6,7 @@ import { GoldHUD } from './hud/GoldHUD.js';
 import { GoldRewardFX } from './hud/GoldRewardFX.js';
 import { TimerHUD } from './hud/TimerHUD.js';
 import { MuteButton } from './hud/MuteButton.js';
+import { SettingsPanel } from './hud/SettingsPanel.js';
 import { TouchControls } from './hud/TouchControls.js';
 import { ElevatorPanel } from './hud/ElevatorPanel.js';
 import { RunSummaryBanner } from './hud/RunSummaryBanner.js';
@@ -31,6 +32,9 @@ export class GameHUD {
         this.goldRewardFX = new GoldRewardFX(scene, progress, this.goldHUD);
         this.timerHUD = new TimerHUD(scene, this._textResolution, safeInsets);
         this.muteButton = new MuteButton(scene, progress, safeInsets);
+        this.settingsPanel = new SettingsPanel(scene, progress, this._textResolution, safeInsets, {
+            onVisibilityChange: () => this.syncVisibility()
+        });
         this.touchControlsWidget = new TouchControls(scene, progress, this._textResolution, safeInsets);
         this.runSummaryBanner = new RunSummaryBanner(scene, this._textResolution, safeInsets);
         this.offlineEarningsBanner = new OfflineEarningsBanner(scene, this._textResolution, safeInsets);
@@ -301,6 +305,7 @@ export class GameHUD {
 
     refreshMuteButton() {
         this.muteButton.refresh();
+        this.settingsPanel?.refresh();
     }
 
     updateTouchInputState() {
@@ -330,6 +335,7 @@ export class GameHUD {
             this.goldHUD.refreshTextResolution(nextRes, displayedGold);
             this.timerHUD.refreshTextResolution(nextRes);
             this.elevatorPanel.refreshTextResolution(nextRes);
+            this.settingsPanel?.refreshTextResolution(nextRes);
             this.touchControlsWidget.refreshTextResolution(nextRes);
             this.runSummaryBanner?.refreshTextResolution(nextRes);
             this.offlineEarningsBanner?.refreshTextResolution(nextRes);
@@ -355,6 +361,7 @@ export class GameHUD {
         this.goldHUD.onResize(safeInsets);
         this.timerHUD.onResize(w, safeInsets);
         this.muteButton.onResize(w, safeInsets);
+        this.settingsPanel?.onResize(w, h, safeInsets);
         this.touchControlsWidget.onResize(w, h, safeInsets);
         this.runSummaryBanner?.onResize(w, safeInsets);
         this.offlineEarningsBanner?.onResize(w, h, safeInsets);
@@ -412,8 +419,10 @@ export class GameHUD {
         this.goldHUD.syncVisibility(!editorOpen && !inLevel);
         this.timerHUD.syncVisibility(!editorOpen && inLevel);
         this.muteButton.syncVisibility(!editorOpen);
-        this.elevatorPanel.syncVisibility(!editorOpen && !inLevel && !ridingElevator);
-        this.touchControlsWidget.syncVisibility(!editorOpen && !ridingElevator);
+        this.settingsPanel?.syncVisibility(!editorOpen);
+        const settingsOpen = Boolean(this.settingsPanel?.visible);
+        this.elevatorPanel.syncVisibility(!editorOpen && !inLevel && !ridingElevator && !settingsOpen);
+        this.touchControlsWidget.syncVisibility(!editorOpen && !ridingElevator && !settingsOpen);
         this._updateTutorialGuideArrow(!editorOpen && !inLevel && !ridingElevator && !this.elevatorPanel.visible);
         if ((editorOpen || inLevel || ridingElevator || this.elevatorPanel.visible) && this._unlockBanner) {
             this._clearUnlockAnnouncement();
@@ -438,6 +447,7 @@ export class GameHUD {
         this.goldHUD.destroy();
         this.timerHUD.destroy();
         this.muteButton.destroy();
+        this.settingsPanel?.destroy();
         this.touchControlsWidget.destroy();
         this.runSummaryBanner?.destroy();
         this.offlineEarningsBanner?.destroy();

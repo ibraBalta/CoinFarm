@@ -1,5 +1,6 @@
 import { cgSDK } from '../sdk/crazygames.js';
-import { t } from '../config/i18n.js';
+import { soundFX } from '../audio/SoundFX.js';
+import { t, setLangPreference } from '../config/i18n.js';
 import {
     UPGRADE_DEFINITIONS,
     getUpgradeMaxLevel,
@@ -13,6 +14,7 @@ const LEGACY_PROGRESS_KEY = 'jumpfarm_progress_v2';
 const REPLAY_STORAGE_PREFIX = 'jumpfarm_replay_v3_lvl_';
 const LEGACY_REPLAY_KEY = 'jumpfarm_replay_v2';
 const MUTE_STORAGE_KEY = 'jumpfarm_muted_v1';
+export const SETTINGS_STORAGE_KEY = 'jumpfarm_settings_v1';
 const PASSIVE_SAVE_INTERVAL_MS = 2000;
 const REPLAY_MAX_BYTES = 60000;
 
@@ -587,12 +589,13 @@ export class ProgressManager {
         this.vipLevel = 0;
     }
 
-    getGoldPerRun(levelId = 1) {
+    getGoldPerRun(levelId = 1, includeTempBonuses = true) {
         const id = normalizeLevelId(levelId);
         const lv = this.getUpgradeLevel('gold_per_run', id);
+        const slotMult = includeTempBonuses ? this.getSlotGoldMultiplier() : 1;
         return Math.round(
             getGoldPerRunValue(lv, id)
-            * this.getSlotGoldMultiplier()
+            * slotMult
             * this.getVipGoldMultiplier()
             * 100
         ) / 100;
@@ -608,15 +611,15 @@ export class ProgressManager {
         return getCloneCountValue(lv, id);
     }
 
-    getCloneGoldPerRun(levelId = 1) {
+    getCloneGoldPerRun(levelId = 1, includeTempBonuses = true) {
         const id = normalizeLevelId(levelId);
         const lv = this.getUpgradeLevel('clone_gold', id);
-        const runGold = this.getGoldPerRun(id);
+        const runGold = this.getGoldPerRun(id, includeTempBonuses);
         const mult = getCloneMultiplierValue(lv, id) * this.getGlobalCloneMultiplier();
         return Math.round(runGold * mult * 100) / 100;
     }
 
-    getTotalGoldPerSecond() {
+    getTotalGoldPerSecond(includeTempBonuses = true) {
         let totalPerSec = 0;
         for (let i = 0; i < ALL_LEVEL_IDS.length; i++) {
             const id = ALL_LEVEL_IDS[i];
@@ -629,7 +632,7 @@ export class ProgressManager {
             }
             const count = this.getCloneCount(id);
             if (count <= 0) continue;
-            const rewardPerLoop = this.getCloneGoldPerRun(id);
+            const rewardPerLoop = this.getCloneGoldPerRun(id, includeTempBonuses);
             const runTimeSec = bestTimeMs / 1000;
             totalPerSec += (count * rewardPerLoop) / runTimeSec;
         }
@@ -1017,6 +1020,8 @@ export class ProgressManager {
             console.warn('[ProgressManager] Failed to load mute preference:', err);
         }
 
+        this.loadSettings();
+
         let rawProgress = null;
         try {
             rawProgress = cgSDK.getDataItem(PROGRESS_STORAGE_KEY);
@@ -1191,7 +1196,7 @@ export class ProgressManager {
                 const awayMs = Date.now() - this.lastSavedEpochMs;
                 if (awayMs >= 120000) {
                     const cappedSec = Math.min(7200, Math.floor(awayMs / 1000));
-                    const ratePerSec = this.getTotalGoldPerSecond();
+                    const ratePerSec = this.getTotalGoldPerSecond(false);
                     const offlineGold = Math.round(ratePerSec * cappedSec * 0.10 * 10) / 10;
                     if (offlineGold >= 1) {
                         const prev = this._pendingOfflineEarnings;
@@ -1492,6 +1497,81 @@ export class ProgressManager {
 
     saveMutePreference(isMuted) {
         cgSDK.setDataItem(MUTE_STORAGE_KEY, isMuted ? 'true' : 'false');
+    }
+
+    getDefaultSettings() {
+        return {
+            lang: 'auto',
+            musicMuted: false,
+            musicVolume: 1,
+            sfxVolume: 1
+        };
+    }
+
+    loadSettings() {
+        const defaults = this.getDefaultSettings();
+        let next = { ...defaults };
+        try {
+            const raw = cgSDK.getDataItem(SETTINGS_STORAGE_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') {
+                    if (parsed.lang === 'auto' || parsed.lang === 'en' || parsed.lang === 'fr') {
+                        next.lang = parsed.lang;
+                    }
+                    if (typeof parsed.musicMuted === 'boolean') {
+                        next.musicMuted = parsed.musicMuted;
+                    }
+                    if (Number.isFinite(parsed.musicVolume)) {
+                        next.musicVolume = Math.max(0, Math.min(1, parsed.musicVolume));
+                    }
+                    if (Number.isFinite(parsed.sfxVolume)) {
+                        next.sfxVolume = Math.max(0, Math.min(1, parsed.sfxVolume));
+                    }
+                }
+            }
+        } catch (err) {
+            console.warn('[ProgressManager] Failed to load settings:', err);
+        }
+        this.settings = next;
+        setLangPreference(next.lang);
+        soundFX.setAudioSettings(next);
+        return next;
+    }
+
+    getSettings() {
+        if (!this.settings) {
+            this.settings = this.getDefaultSettings();
+        }
+        return { ...this.settings };
+    }
+
+    updateSettings(patch = {}) {
+        const cur = this.getSettings();
+        const next = { ...cur };
+        if (patch.lang === 'auto' || patch.lang === 'en' || patch.lang === 'fr') {
+            next.lang = patch.lang;
+        }
+        if (typeof patch.musicMuted === 'boolean') {
+            next.musicMuted = patch.musicMuted;
+        }
+        if (Number.isFinite(patch.musicVolume)) {
+            next.musicVolume = Math.max(0, Math.min(1, Math.round(patch.musicVolume * 100) / 100));
+        }
+        if (Number.isFinite(patch.sfxVolume)) {
+            next.sfxVolume = Math.max(0, Math.min(1, Math.round(patch.sfxVolume * 100) / 100));
+        }
+        this.settings = next;
+        if (patch.lang !== undefined) {
+            setLangPreference(next.lang);
+        }
+        soundFX.setAudioSettings(next);
+        try {
+            cgSDK.setDataItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
+        } catch (err) {
+            console.warn('[ProgressManager] Failed to save settings:', err);
+        }
+        return { ...next };
     }
 
     addGold(amount, immediateSave = false) {

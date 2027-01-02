@@ -307,6 +307,17 @@ export class DevToolsPanel {
             this.resetGoldToZero();
         });
 
+        this.testOfflineBtn = makeBtn('⏳ Test Offline (2h)', '#134e4a', '#99f6e4', '#14b8a6');
+        this.testOfflineBtn.title = 'Simulate max 2h offline earnings (7200s × 10%) and open claim modal';
+        this.testOfflineBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.setDropdownOpen(false);
+            if (this.scene.testOfflineEarningsMax) {
+                this.scene.testOfflineEarningsMax();
+            }
+            this.releaseFocus();
+        });
+
         this.goldGroup = document.createElement('div');
         Object.assign(this.goldGroup.style, {
             display: 'inline-flex',
@@ -381,6 +392,7 @@ export class DevToolsPanel {
         this.controlsWrapper.appendChild(this.resetThisLevelBtn);
         this.controlsWrapper.appendChild(this.resetNextLevelsBtn);
         this.controlsWrapper.appendChild(this.zeroGoldBtn);
+        this.controlsWrapper.appendChild(this.testOfflineBtn);
         this.controlsWrapper.appendChild(this.goldGroup);
         this.controlsWrapper.appendChild(this.editorBtn);
 

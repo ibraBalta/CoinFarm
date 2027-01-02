@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 import { CoinPlayer } from '../entities/CoinPlayer.js';
 import { cgSDK } from '../sdk/crazygames.js';
 import { soundFX } from '../audio/SoundFX.js';
-import { refreshLangFromSDK, t } from '../config/i18n.js';
+import { refreshLangFromSDK, setLangPreference, t } from '../config/i18n.js';
+import { SETTINGS_STORAGE_KEY } from '../managers/ProgressManager.js';
 
 const TEXT_RESOLUTION = Math.max(2, Math.min(window.devicePixelRatio || 2, 3));
 const UI_FONT = 'system-ui, -apple-system, sans-serif';
@@ -123,6 +124,17 @@ export class LoadingScene extends Phaser.Scene {
             // Poursuit le lancement même si le SDK est indisponible
         }
 
+        try {
+            const rawSettings = cgSDK.getDataItem(SETTINGS_STORAGE_KEY);
+            if (rawSettings) {
+                const parsed = JSON.parse(rawSettings);
+                if (parsed?.lang === 'auto' || parsed?.lang === 'en' || parsed?.lang === 'fr') {
+                    setLangPreference(parsed.lang);
+                }
+            }
+        } catch {
+            // Ignore settings parse errors on boot
+        }
         refreshLangFromSDK();
         if (this.statusText?.active) {
             this.statusText.setText(t('loading'));

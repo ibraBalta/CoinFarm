@@ -148,28 +148,7 @@ export class GameScene extends Phaser.Scene {
         soundFX.startMusic(false, level.id);
         const offlineData = this.progress.getPendingOfflineEarnings?.() || this.progress.consumeOfflineEarnings();
         if (offlineData) {
-            this.hud.showOfflineEarnings?.(offlineData, {
-                onClaim: (multiplier, screenX, screenY) => {
-                    const claimed = this.progress.claimOfflineEarnings?.(multiplier);
-                    if (!claimed) return;
-                    soundFX.playOfflineClaim();
-                    this.hud?.syncLastObservedGold(claimed.newGold);
-                    this.hud?.playOfflineClaimCoins?.(screenX, screenY, {
-                        startGold: claimed.startGold,
-                        earnedGold: claimed.earnedGold
-                    });
-                    this.spawnCelebrationText(
-                        this.cameras.main.scrollX + screenX,
-                        this.cameras.main.scrollY + screenY - 24,
-                        t('goldEarned', { gold: formatGold(claimed.earnedGold) }),
-                        '#fef08a',
-                        1450,
-                        68,
-                        { fontSize: '26px', strokeThickness: 6, pop: true, clampToCamera: true }
-                    );
-                    this.refreshAllUI();
-                }
-            });
+            this._openOfflineEarningsModal(offlineData);
         }
 
         cgSDK.setGameContext({ level: level.id });
@@ -446,6 +425,55 @@ export class GameScene extends Phaser.Scene {
         this.refreshAllUI();
         this.refreshWorldDisplays();
         cgSDK.gameplayStart();
+    }
+
+    _openOfflineEarningsModal(offlineData) {
+        if (!offlineData || !Number.isFinite(offlineData.gold) || offlineData.gold < 1) return;
+        this.hud?.showOfflineEarnings?.(offlineData, {
+            onClaim: (multiplier, screenX, screenY) => {
+                const claimed = this.progress.claimOfflineEarnings?.(multiplier);
+                if (!claimed) return;
+                soundFX.playOfflineClaim();
+                this.hud?.syncLastObservedGold(claimed.newGold);
+                this.hud?.playOfflineClaimCoins?.(screenX, screenY, {
+                    startGold: claimed.startGold,
+                    earnedGold: claimed.earnedGold
+                });
+                this.spawnCelebrationText(
+                    this.cameras.main.scrollX + screenX,
+                    this.cameras.main.scrollY + screenY - 24,
+                    t('goldEarned', { gold: formatGold(claimed.earnedGold) }),
+                    '#fef08a',
+                    1450,
+                    68,
+                    { fontSize: '26px', strokeThickness: 6, pop: true, clampToCamera: true }
+                );
+                this.refreshAllUI();
+            }
+        });
+    }
+
+    testOfflineEarningsMax() {
+        const cappedSec = 7200;
+        const ratePerSec = this.progress.getTotalGoldPerSecond(false);
+        const offlineGold = Math.round(ratePerSec * cappedSec * 0.10 * 10) / 10;
+        if (offlineGold < 1) {
+            if (this.player) {
+                this.spawnCelebrationText(
+                    this.player.x,
+                    this.player.y - 54,
+                    '⏳ 0 gold/s (need active clone)',
+                    '#fca5a5'
+                );
+            }
+            return;
+        }
+        this.progress._pendingOfflineEarnings = {
+            gold: offlineGold,
+            awaySeconds: cappedSec
+        };
+        this.progress.save(false, 1, true);
+        this._openOfflineEarningsModal({ ...this.progress._pendingOfflineEarnings });
     }
 
     unlockAllLevels() {

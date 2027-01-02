@@ -391,28 +391,17 @@ export class PlinkoGame {
     buildInfoCard(betPlatform) {
         const s = this.scene;
         const bw = 168;
-        const bh = 138;
+        const bh = 104;
         const bx = Math.round(betPlatform.x + betPlatform.width * 0.5 - bw * 0.5);
-        const by = 212;
+        const by = 229;
 
         const card = s.add.container(bx, by).setDepth(7);
         const bg = s.add.graphics();
         bg.fillStyle(0x02060d, 0.78).fillRoundedRect(-4, -4, bw + 8, bh + 8, 16);
         bg.fillStyle(0x071222, 0.94).fillRoundedRect(0, 0, bw, bh, 14);
         bg.lineStyle(2.2, 0x38bdf8, 0.8).strokeRoundedRect(0, 0, bw, bh, 14);
-        bg.fillStyle(0x132744, 1).fillRoundedRect(2, 2, bw - 4, 30, { tl: 12, tr: 12, bl: 0, br: 0 });
 
-        const header = s.add.text(bw * 0.5, 17, t('rushPlinko'), {
-            fontFamily: UI_FONT,
-            fontSize: '12px',
-            fontStyle: 'bold',
-            color: '#7dd3fc',
-            padding: TEXT_PAD,
-            shadow: CRISP_SHADOW,
-            resolution: this.textResolution
-        }).setOrigin(0.5);
-
-        const line1 = s.add.text(bw * 0.5, 58, '×10 ➔ ×500', {
+        const line1 = s.add.text(bw * 0.5, 30, '×10 ➔ ×500', {
             fontFamily: UI_FONT,
             fontSize: '20px',
             fontStyle: 'bold',
@@ -422,7 +411,7 @@ export class PlinkoGame {
             resolution: this.textResolution
         }).setOrigin(0.5);
 
-        const line2 = s.add.text(bw * 0.5, 92, t('playerRunsOnly'), {
+        const line2 = s.add.text(bw * 0.5, 62, t('playerRunsOnly'), {
             fontFamily: UI_FONT,
             fontSize: '11px',
             fontStyle: 'bold',
@@ -431,7 +420,7 @@ export class PlinkoGame {
             resolution: this.textResolution
         }).setOrigin(0.5);
 
-        const line3 = s.add.text(bw * 0.5, 114, t('noClones'), {
+        const line3 = s.add.text(bw * 0.5, 83, t('noClones'), {
             fontFamily: UI_FONT,
             fontSize: '10px',
             fontStyle: 'bold',
@@ -440,8 +429,8 @@ export class PlinkoGame {
             resolution: this.textResolution
         }).setOrigin(0.5);
 
-        card.add([bg, header, line1, line2, line3]);
-        this.infoCard = { card, texts: [header, line1, line2, line3] };
+        card.add([bg, line1, line2, line3]);
+        this.infoCard = { card, texts: [line1, line2, line3] };
     }
 
     buildProbabilityBoard(playPlatform) {

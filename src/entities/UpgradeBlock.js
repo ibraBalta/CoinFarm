@@ -466,12 +466,12 @@ export const UPGRADE_DEFINITIONS = {
         scope: 'level',
         get purchasedLabel() { return t('unlockedState'); },
         maxLevel: 1,
-        baseCost: 40695045,
+        baseCost: 203475225,
         growth: 1,
         getMaxLevelForLevel: () => 1,
         getCostForLevel: (_level, levelId = 10) => {
             const cfg = getLevelUpgradeConfig(levelId);
-            return cfg.maxCost ?? 40695045;
+            return (cfg.maxCost ?? 40695045) * 5;
         },
         formatCurrent: (level) => (level >= 1 ? t('unlockedState') : t('locked')),
         formatNext: (level) => (level >= 1 ? '' : t('unlock')),
